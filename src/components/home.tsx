@@ -1,4 +1,5 @@
 "use client";
+import { PracticeLink } from "./practice-link";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ArrowUpRight, BookOpen, Compass, RefreshCw, SlidersHorizontal, Sparkles, X } from "lucide-react";
@@ -46,6 +47,7 @@ export function Home() {
           A few papers worth your attention.
           <br className="mobile-break" /> A place for the ideas that stay.
         </p>
+        <PracticeLink />
       </div>
       <div className="section-heading shortlist-heading">
         <div className="shortlist-title">

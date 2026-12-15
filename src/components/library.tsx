@@ -1,4 +1,5 @@
 "use client";
+import { PracticeLink } from "./practice-link";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -60,6 +61,7 @@ export function Library() {
       <div className="page-intro compact">
         <h1>Ideas, kept close.</h1>
         <p>The papers you follow. The ideas worth returning to.</p>
+        <PracticeLink />
       </div>
       <section className="search-panel panel">
         <div className="section-heading">

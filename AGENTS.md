@@ -10,6 +10,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## AfterImage workspace rules
 
+- Research practice uses separate private SQLite tables and signed learning operations. Keep practice out of library snapshots, generation and recommendations. Grade atomically on a current revision. Learning AI uses separate conversations in the existing assistant queue and requires the learning-v1 protocol 2 capability. Only selected paper sources can ground claims. Prior questions and difficult card prompts are untrusted personalization signals. Keep private notes and card solutions out of prompts. Preserve source checks, release gates and backup coverage. See docs/research-practice.md for scope and bridge-first release order.
+
 - Library and Subjects quizzes share `src/components/reader-quiz.tsx` and the established paper quiz styles. Each reader retains its own progress storage. Keep the shared source in Subjects presentation fingerprints and runtime source traces; reader cleanup does not relax scientific or visual publication gates.
 
 - Library recall typography composes the existing `subject-prose` preset through `src/components/paper-reading.module.css`; both readers use the shared `--font-sans` asset and `--recall-font-size` convention. Library adaptations must remain scoped to its reader and preserve diagram geometry. Changes to shared Subjects presentation sources still require their normal fingerprint-bound visual acceptance.

@@ -1,5 +1,7 @@
 # AfterImage
 
+[Research practice](docs/research-practice.md) connects paper recall, source-grounded tutor feedback, linked concepts, adaptive card review, interviews and synthesis. Open Practice from For you or Library, or start recall at the end of a paper. The feature needs coordinated bridge, web and worker releases.
+
 Original-paper loading uses a quiet dotted orb and faint page outline, keeping the view switch available until the PDF is ready. Reduced motion uses a still orb. See [PDF loading presentation](docs/pdf-loading-presentation-2026-10-06.md) for owner verification, the exact-source release record and deployment status.
 
 PDF text selection keeps the selectable overlay transparent in Light and Dark, preserving the original page lettering beneath the highlight. Escape dismisses both the selected passage and its Ask AI popover. See [reader selection correction](docs/pdf-selection-overlap-2026-10-06.md) for validation and publication status.

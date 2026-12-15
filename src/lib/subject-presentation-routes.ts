@@ -17,6 +17,7 @@ export const subjectPresentationRouteFiles = [
   "src/app/login/page.tsx",
   "src/app/papers/[id]/loading.tsx",
   "src/app/papers/[id]/page.tsx",
+  "src/app/practice/page.tsx",
   "src/app/subjects/page.tsx",
   "src/app/subjects/[id]/page.tsx",
   "src/app/subjects/review/page.tsx",

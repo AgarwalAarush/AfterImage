@@ -253,6 +253,13 @@ export function PaperView({ id }: { id: string }) {
         </section>
       </div>
       {p.study && <PaperQuiz paper={p}/>}
+      <section className="section-heading panel" aria-label="Practice recall">
+        <div>
+          <h2>Explain it from memory</h2>
+          <p className="muted">Close the paper and reconstruct the argument. Then check it against the sources.</p>
+        </div>
+        <Link className="button primary" href={`/practice?paper=${encodeURIComponent(id)}`}>Start recall</Link>
+      </section>
       {related.length > 0 && (
         <section className="related">
           <span className="eyebrow">PULL ON A RELATED THREAD</span>
