@@ -1,3 +1,4 @@
+import { LearningDatabase } from "../src/lib/learning-storage";
 import { DatabaseSync } from "node:sqlite";
 import { AssistantDatabase } from "../src/lib/assistant-storage";
 const [mode,file]=process.argv.slice(2);
@@ -16,10 +17,13 @@ try{
   }
   console.log(JSON.stringify({activeLegacyTurns:0}));
  }else{
-  if(mode==="restore")new AssistantDatabase(sql);
+  if(mode==="restore"){new AssistantDatabase(sql);new LearningDatabase(sql);}
   if(sql.prepare("PRAGMA integrity_check").get()!.integrity_check!=="ok")throw Error("Restore integrity failed.");
   for(const old of legacy){const row=sql.prepare("SELECT data FROM assistant_turns WHERE id=?").get(old.id) as {data:string}|undefined;if(!row)throw Error("Legacy turn missing.");const turn=JSON.parse(row.data);if(turn.question!==old.question||turn.selection!==old.selection||turn.answer!==old.answer)throw Error("Legacy content mismatch.");}
-  const counts=Object.fromEntries(["assistant_conversations","assistant_turns","assistant_migrations","documents"].map(table=>[table,sql.prepare(`SELECT count(*) AS count FROM ${table}`).get()!.count]));
+  const tables=["assistant_conversations","assistant_turns","assistant_migrations","documents"];
+  if(sql.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='practice_version'").get())
+    tables.push("practice_version","practice_items");
+  const counts=Object.fromEntries(tables.map(table=>[table,sql.prepare(`SELECT count(*) AS count FROM ${table}`).get()!.count]));
   console.log(JSON.stringify({integrity:"ok",retainedLegacyTurns:legacy.length,counts}));
  }
 }finally{sql.close();}

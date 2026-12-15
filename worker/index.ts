@@ -290,6 +290,7 @@ async function generate(
   }
   throw new Error("Generation did not complete");
 }
+const retrievalGuidance = `Each quiz item must work as a standalone retrieval exercise days later with its options but without the figure or notecard. Name the method and relevant assumptions in the question. Prefer predicting a changed condition, diagnosing a failure, or comparing plausible alternatives over recalling names and acronyms. Each incorrect option should represent a specific plausible misunderstanding. Explain exactly where that reasoning breaks. Use only inferences supported by the cited evidence and label hypothetical conditions as such.`;
 async function generateStudy(paper: Paper, dir: string, progress: (stage: WorkerStage, attempt?: number) => Promise<void> = async () => {}, startingPack?:unknown) {
   await progress("study-sources");
   const extracted=await researchSources(paper);
@@ -299,7 +300,7 @@ async function generateStudy(paper: Paper, dir: string, progress: (stage: Worker
   let repair="", previousDraft="";
   for(let attempt=0;attempt<3;attempt++){
     await progress(attempt ? "study-repairing" : "study-drafting", attempt + 1);
-    const draft=attempt===0&&startingPack?studySchema.parse(startingPack):await codex(studyPrompt+"\nSOURCE DATA:\n"+data+"\nPREVIOUS DRAFT (retain correct material while repairing):\n"+previousDraft+"\nREPAIR NOTES:\n"+repair,studySchema,dir,`study-${attempt}`);
+    const draft=attempt===0&&startingPack?studySchema.parse(startingPack):await codex(studyPrompt+"\n"+retrievalGuidance+"\nSOURCE DATA:\n"+data+"\nPREVIOUS DRAFT (retain correct material while repairing):\n"+previousDraft+"\nREPAIR NOTES:\n"+repair,studySchema,dir,`study-${attempt}`);
     if(attempt===0&&startingPack)await writeFile(path.join(dir,"study-0.json"),JSON.stringify(draft));
     const pack=arrangeQuiz(draft);
     previousDraft=JSON.stringify(pack);
@@ -314,7 +315,7 @@ async function generateStudy(paper: Paper, dir: string, progress: (stage: Worker
         images.push(...await saveReviewImages(svg,file,mobile?350:f.kind==="illustration"?880:760));
       }
       await progress("study-reviewing", attempt + 1);
-      const review=await codex(`Review all these supplementary figures and quiz questions independently against SOURCE DATA. ${reviewRubric} Check values, axes, units and denominators; illustrative versus reported labels; equal conditions when a comparison is claimed; network edges and multiplication; heatmap normalization and direction; token-tree topology, scores and accepted path; timeline ordering; curve axes, monotonic x order and comparable series; loss-landscape grid/path semantics; readable mobile labels. Verify the correct quiz answer AND every distractor explanation; reject ambiguous questions or multiple correct choices. These figures supplement the supplied notecard, not replace it. Values must be supported exactly by the cited source or clearly illustrative. No demand for decorative variety.\nPACK:\n${JSON.stringify(pack)}\nSOURCE DATA:\n${data}`,critiqueSchema,dir,`study-review-${attempt}`,images);
+      const review=await codex(`Review all these supplementary figures and quiz questions independently against SOURCE DATA. ${reviewRubric} Check values, axes, units and denominators; illustrative versus reported labels; equal conditions when a comparison is claimed; network edges and multiplication; heatmap normalization and direction; token-tree topology, scores and accepted path; timeline ordering; curve axes, monotonic x order and comparable series; loss-landscape grid/path semantics; readable mobile labels. ${retrievalGuidance} Verify the correct quiz answer AND every distractor explanation; reject ambiguous questions or multiple correct choices. These figures supplement the supplied notecard, not replace it. Values must be supported exactly by the cited source or clearly illustrative. No demand for decorative variety.\nPACK:\n${JSON.stringify(pack)}\nSOURCE DATA:\n${data}`,critiqueSchema,dir,`study-review-${attempt}`,images);
       if(!review.approved||review.issues.some(i=>i.severity==="must-fix"))throw new Error(JSON.stringify(review.issues));
       await writeFile(path.join(dir,"study-quality-report.json"),JSON.stringify({version:"study-figures-v2",paperId:paper.id,review,at:new Date().toISOString()},null,2));
       return {study:pack,sources};

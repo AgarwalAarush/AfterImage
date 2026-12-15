@@ -1,3 +1,4 @@
+import { learningOperation, localLearning } from "../src/lib/learning-storage";
 import { assistantOperationSchema, localAssistantStore } from "../src/lib/assistant-storage";
 import { AssistantWakeServer } from "./assistant-wake-server";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -87,12 +88,13 @@ export async function handleStorageRequest(req: IncomingMessage, res: ServerResp
       return reply(res, rejectedStatus(401), { error: "Unauthorized" });
     const request = JSON.parse(body) as Record<string, unknown>;
     switch (request.action) {
+      case "learning": return reply(res, 200, localLearning(learningOperation.parse(request.operation)));
       case "assistant": {
         const operation = assistantOperationSchema.parse(request.operation);
         const result = localAssistantStore().execute(operation);
         // A notification failure must not turn an already committed write into an error.
         try {
-          assistantWake?.refresh(operation.op === "enqueue" || operation.op === "cancel" ||
+          assistantWake?.refresh(operation.op === "enqueue" || operation.op === "learningEnqueue" || operation.op === "cancel" ||
             operation.op === "update" && ["complete", "fail"].includes(operation.action));
         } catch {console.error("afterimage.assistant-wake", {phase:"notify",errorName:"Error"});}
         return reply(res, 200, result);

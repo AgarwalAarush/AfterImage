@@ -1,6 +1,7 @@
 import type { WakeSource } from "./assistant-wake";
+import { learningAiCapability } from "../src/lib/learning-ai";
 
-export type WorkerCommand = {action:"claim";protocol:2} |
+export type WorkerCommand = {action:"claim";protocol:2;capability:typeof learningAiCapability} |
   {action:"update"|"heartbeat"|"complete"|"fail";id:string;leaseToken:string;answer?:string};
 export type WorkerReply = {request?:{id:string;leaseToken:string}|null;context?:unknown;cancelled?:boolean};
 type Dependencies = {
@@ -30,7 +31,7 @@ export async function runAssistantWorker({api,stream,wake,signal,once,log=()=>{}
 
   async function run() {
     // A claim is a mutation. An uncertain response is never retried here.
-    const {request,context}=await api({action:"claim",protocol:2});
+    const {request,context}=await api({action:"claim",protocol:2,capability:learningAiCapability});
     if(!request)return false;
     const credentials={id:request.id,leaseToken:request.leaseToken};
     const current=active=new AbortController();

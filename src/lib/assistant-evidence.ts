@@ -10,8 +10,8 @@ export function arxivResource(id:string,format:"pdf"|"html"|"abs"){
   return new URL(`https://arxiv.org/${format}/${id}`);
 }
 /** Only canonical arXiv resources; redirects cannot broaden the fetch boundary. */
-export async function fetchArxiv(id:string,format:"pdf"|"html"|"abs",maxBytes:number){
-  let url=arxivResource(id,format);const signal=AbortSignal.timeout(25000);
+export async function fetchArxiv(id:string,format:"pdf"|"html"|"abs",maxBytes:number,signal=AbortSignal.timeout(25000)){
+  let url=arxivResource(id,format);
   for(let redirects=0;redirects<=3;redirects++){
     const response=await fetch(url,{redirect:"manual",signal,headers:{"User-Agent":"AfterImage research reader"},cache:"no-store"});
     if(response.status>=300&&response.status<400){

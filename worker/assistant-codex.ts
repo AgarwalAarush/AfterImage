@@ -4,6 +4,20 @@ import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { assistantInstructions, normalizeLessonCitations } from "../src/lib/assistant";
+import { learningAiCapability, learningPrompt, type LearningContext } from "../src/lib/learning-ai";
+
+export function assistantPrompt(context: unknown) {
+  if (typeof context === "object" && context !== null && "kind" in context && context.kind === learningAiCapability) {
+    return { ...learningPrompt(context as LearningContext), normalize: (text: string) => text };
+  }
+  const sourceIds = typeof context === "object" && context !== null && "sources" in context && Array.isArray(context.sources)
+    ? context.sources.flatMap(source => typeof source?.id === "string" ? [source.id] : []) : [];
+  return {
+    instructions: assistantInstructions,
+    input: JSON.stringify(context),
+    normalize: (text: string) => normalizeLessonCitations(text, sourceIds),
+  };
+}
 
 /** An independent, tool-disabled Codex app-server over stdio. No listening socket. */
 export async function streamCodex(context: unknown, onText: (text:string)=>void, signal: AbortSignal) {
@@ -38,8 +52,7 @@ enabled = false
   const child=spawn(process.env.CODEX_BIN||"codex",["app-server","--stdio"],{
     cwd:work,stdio:["pipe","pipe","pipe"],env:{NODE_ENV:"production",HOME:os.homedir(),CODEX_HOME:runtime,PATH:"/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",LANG:"en_US.UTF-8",TMPDIR:os.tmpdir()},
   });
-  const sourceIds = typeof context === "object" && context !== null && "sources" in context && Array.isArray(context.sources)
-    ? context.sources.flatMap(source => typeof source?.id === "string" ? [source.id] : []) : [];
+  const prompt=assistantPrompt(context);
   let seq=0,answer="",settled=false,stderr="";
   const pending=new Map<number,{resolve:(v:any)=>void;reject:(e:Error)=>void}>();
   let doneResolve:()=>void=()=>{},doneReject:(e:Error)=>void=()=>{};
@@ -66,7 +79,7 @@ enabled = false
         if(item.type==="agentMessage")phases.set(item.id,item.phase||"final_answer");
       }
       if(m.method==="item/agentMessage/delta"&&phases.get(p.itemId)!=="commentary"){
-        answer+=p.delta;const normalized=normalizeLessonCitations(answer,sourceIds);if(normalized.length>32000){finish(new Error("Reply exceeded limit"));child.kill();return;}onText(normalized);
+        answer+=p.delta;const normalized=prompt.normalize(answer);if(normalized.length>32000){finish(new Error("Reply exceeded limit"));child.kill();return;}onText(normalized);
       }
       if(m.method==="turn/completed")p.turn.status==="completed"?finish():finish(new Error(p.turn.error?.message||"Codex turn failed"));
     }catch(e){finish(e as Error);}
@@ -77,10 +90,10 @@ enabled = false
     if(signal.aborted)throw new Error("Cancelled");
     await rpc("initialize",{clientInfo:{name:"afterimage_reader",version:"1.0.0"},capabilities:{experimentalApi:false}});
     send({method:"initialized",params:{}});
-    const started=await rpc("thread/start",{cwd:work,ephemeral:true,sandbox:"read-only",approvalPolicy:"never",baseInstructions:assistantInstructions});
-    await rpc("turn/start",{threadId:started.thread.id,input:[{type:"text",text:JSON.stringify(context),text_elements:[]}],effort:"low",summary:"none"});
+    const started=await rpc("thread/start",{cwd:work,ephemeral:true,sandbox:"read-only",approvalPolicy:"never",baseInstructions:prompt.instructions});
+    await rpc("turn/start",{threadId:started.thread.id,input:[{type:"text",text:prompt.input,text_elements:[]}],effort:"low",summary:"none"});
     await done;
     if(!answer.trim())throw new Error("Codex returned no text");
-    return normalizeLessonCitations(answer,sourceIds);
+    return prompt.normalize(answer);
   }finally{clearTimeout(timer);signal.removeEventListener("abort",stop);lines.close();child.kill("SIGTERM");setTimeout(()=>child.kill("SIGKILL"),2000).unref();}
 }

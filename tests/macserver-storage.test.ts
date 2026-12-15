@@ -70,6 +70,17 @@ test("Vercel-to-macserver bridge authenticates requests and preserves SQLite ver
     assert.deepEqual(await stateStatus(), {version: 1, workerSeenAt: "2026-09-28T00:00:00.000Z"});
     assert.deepEqual(await macserverRequest({action: "compareAndSwap", version: 0, data: (await snapshot()).data}), {applied: false});
 
+    const practice = {action: "learning", operation: {op: "save", revision: 0, action: {
+      type: "depth", paperId: "2401.04088", depth: "master",
+    }}} as const;
+    assert.deepEqual(await macserverRequest({action: "learning", operation: {op: "summary"}}), {due: 0});
+    const practicePage = await macserverRequest(practice);
+    assert.deepEqual(practicePage, {revision: 1, items: [{kind: "depth", value: {paperId: "2401.04088", depth: "master"}}]});
+    assert.deepEqual(await macserverRequest({action: "learning", operation: {op: "page"}}), practicePage);
+    assert.equal((await macserverRequest<{status: number}>(practice)).status, 409);
+    assert.equal((await stateStatus()).version, 1);
+    assert.equal("depths" in (await snapshot()).data, false);
+
     const turnId=randomUUID(), conversationId=randomUUID();
     const wakePort=childOutput.match(/assistant wake listening on 127\.0\.0\.1:(\d+)/)?.[1];
     assert.ok(wakePort);

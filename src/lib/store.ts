@@ -175,3 +175,9 @@ export function compareAndSwapLocal(version: number, data: AppState): boolean {
     .run(JSON.stringify(data), version + 1, version);
   return Number(result.changes) === 1;
 }
+
+/** Private practice tables share the library's SQLite connection and backup boundary. */
+export function localPracticeDatabase() {
+  if (macserver() || remote() || process.env.VERCEL) throw new Error("Practice requires SQLite on the storage host.");
+  return db();
+}
