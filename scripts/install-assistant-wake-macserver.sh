@@ -39,7 +39,8 @@ stage_rehearsal() {
     /usr/bin/install -d -o _afterimage -g wheel -m 700 "$REHEARSAL/$(dirname "$file")"
     /usr/bin/install -o _afterimage -g wheel -m 600 "$STAGE/$file" "$REHEARSAL/$file"
   done
-  /bin/ln -s "$CODE/node_modules" "$REHEARSAL/node_modules"
+  # macOS enforces readlink permissions on symlinks created under umask 077.
+  /usr/bin/sudo -u _afterimage /bin/ln -s "$CODE/node_modules" "$REHEARSAL/node_modules"
 }
 cleanup_rehearsal() {
   if [[ -n "$REHEARSAL" && "$REHEARSAL" == "$PRIVATE/migration/assistant-wake-rehearsal-"* ]]; then
@@ -253,7 +254,7 @@ trap rollback EXIT
 # must belong to its existing worker account, without following dependency links.
 /usr/sbin/chown -R -P "$WORKER_USER:staff" "$NEW"
 /bin/chmod 700 "$NEW"
-/bin/ln -s "$CURRENT/node_modules" "$NEW/node_modules"
+/usr/bin/sudo -u "$WORKER_USER" /bin/ln -s "$CURRENT/node_modules" "$NEW/node_modules"
 # The worker imports learning-ai, assistant-codex and the shared source closure; install all of it.
 for dir in worker src src/lib; do /usr/bin/install -d -o "$WORKER_USER" -g staff -m 755 "$NEW/$dir"; done
 for file in "${WORKER_FILES[@]}"; do /usr/bin/install -o "$WORKER_USER" -g staff -m 644 "$STAGE/$file" "$NEW/$file"; done

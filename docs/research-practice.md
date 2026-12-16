@@ -63,3 +63,5 @@ The initial production prebuild stopped at the Subjects audit. All 100 lessons a
 After the owner moved routine workspace review to post-deployment, the normal production build passed with 100 lessons, 203 figures and 14 mechanisms. Automated tests cover integration-only drift, stale receipts, changed core and helper bytes, scientific review and per-beat checks.
 
 Concept saves compare the original entry after any queued refresh, then use the revision check on the bridge. Reopening a prior explanation preserves the local draft. Only a completed submission with the matching session and identical answers clears it. The retrieval check rejects combined positional answers such as “Both A and B” before shuffled choices can be published.
+
+The macOS wake installer creates each dependency link as its runtime user. A root-owned link created with the private umask can cause Node to fail with EACCES during readlink, even when the target is readable. Keep the existing dependency directory and restrictive umask intact.

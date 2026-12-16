@@ -88,6 +88,9 @@ test("wake installer rehearses with the staged checker and upgrades an existing 
   assert.ok(rehearse < idle && idle < before && before < restore && restore < cleanup && cleanup < install, "rehearsal must run entirely on staged tools before the install");
   assert.match(wake, /\/bin\/ln -s "\$CODE\/node_modules" "\$REHEARSAL\/node_modules"/);
 
+  assert.ok(wake.includes('/usr/bin/sudo -u _afterimage /bin/ln -s "$CODE/node_modules" "$REHEARSAL/node_modules"'));
+  assert.ok(wake.includes('/usr/bin/sudo -u "$WORKER_USER" /bin/ln -s "$CURRENT/node_modules" "$NEW/node_modules"'));
+
   // Existing wake: --install refuses, --upgrade requires and copies it, and the credential is never regenerated.
   assert.match(wake, /use --upgrade to deploy a newer release while preserving it/);
   assert.match(wake, /No existing wake configuration; use --install/);
