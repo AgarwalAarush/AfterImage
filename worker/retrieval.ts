@@ -85,18 +85,35 @@ export async function repairRetrieval(
   const schema = z.strictObject(Object.fromEntries([...targets].map(i => [slot(i), replacement])));
   const notes = issues.map(({ index, issue }) => `${slot(index)}: ${issue}`).join("\n");
   const prompt = [
-    "Replace only the flagged quiz slots. Cite supplied source IDs. Other questions are fixed. Do not repeat them. Return sourceId for each replacement and omit the question ID.",
+    "Replace only the flagged quiz slots. Use only IDs found in SOURCE DATA for sourceId. Keep every new question distinct from all retained questions. Other questions are fixed. Do not repeat them. Return sourceId for each replacement and omit the question ID.",
     retrievalGuidance, "SOURCE DATA:", data, "QUIZ BY SLOT:",
     JSON.stringify(Object.fromEntries(draft.quiz.map((item, i) => [slot(i), item]))),
     "REPAIR NOTES:", notes,
   ].join("\n");
-  const patch = schema.parse(await generate(prompt, schema));
+  // Both worker loops rerun retrievalDefects before rendering, including on
+  // their last attempt. Returning the unchanged, still-flagged draft consumes
+  // this attempt without dropping its checkpoint or starting a full redraft.
+  let output: unknown;
+  try {
+    output = await generate(prompt, schema);
+  } catch (error) {
+    // The model runner also parses its output. Transport errors still propagate.
+    if (error instanceof z.ZodError || error instanceof SyntaxError) return draft;
+    throw error;
+  }
+  const parsed = schema.safeParse(output);
+  if (!parsed.success) return draft;
+  const patch = parsed.data;
   const quiz = draft.quiz.map((item, i) => targets.has(i) ? { ...patch[slot(i)], id: item.id } : item);
   const result = { ...draft, quiz };
-  validateStudy(result, sources);
+  try {
+    validateStudy(result, sources);
+  } catch {
+    return draft;
+  }
   // An earlier replacement must not turn a later fixed question into a duplicate
   // and thus make it eligible for replacement on the next attempt.
   if (retrievalIssues(quiz).some(({ index }) => !targets.has(index)))
-    throw new Error("Quiz repair conflicts with a retained question.");
+    return draft;
   return result;
 }

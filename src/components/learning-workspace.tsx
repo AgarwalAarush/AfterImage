@@ -15,7 +15,7 @@ import { useLearning } from "./use-learning";
 import styles from "./learning.module.css";
 
 const TABS: { id: LearningTab; label: string }[] = [
-  { id: "today", label: "Today" }, { id: "papers", label: "Papers" }, { id: "practice", label: "Practice" },
+  { id: "today", label: "Today" }, { id: "papers", label: "Papers" }, { id: "practice", label: "Sessions" },
   { id: "concepts", label: "Concepts" }, { id: "history", label: "History" },
 ];
 
@@ -103,7 +103,7 @@ export function LearningWorkspace({ papers, initialPaperId, onOpenPaper, onDueCh
     {visited.has("today") && <div role="tabpanel" id="learning-panel-today" aria-labelledby="learning-tab-today" hidden={tab !== "today"}>
       <TodayPanel onPrepare={prepare} active={tab === "today"} data={data} papers={papers} save={save} onReload={reload} onOpenPaper={onOpenPaper} onOpenConcept={openConcept} onNavigate={go} /></div>}
     {visited.has("papers") && <div role="tabpanel" id="learning-panel-papers" aria-labelledby="learning-tab-papers" hidden={tab !== "papers"}>
-      <PapersPanel refresh={refresh} saveSession={saveSession} onOpenConcept={openConcept} onNewConcept={newConcept} papers={papers} data={data} save={save} paperId={paperId} onSelect={selectPaper} resume={resume} onOpenPaper={onOpenPaper} /></div>}
+      <PapersPanel readerPaperId={initialPaperId} refresh={refresh} saveSession={saveSession} onOpenConcept={openConcept} onNewConcept={newConcept} papers={papers} data={data} save={save} paperId={paperId} onSelect={selectPaper} resume={resume} onOpenPaper={onOpenPaper} /></div>}
     {visited.has("practice") && <div role="tabpanel" id="learning-panel-practice" aria-labelledby="learning-tab-practice" hidden={tab !== "practice"}>
       <PracticePanel setup={setup} refresh={refresh} saveSession={saveSession} papers={papers} data={data} save={save} resume={resume} onOpenPaper={onOpenPaper} /></div>}
     {visited.has("concepts") && <div role="tabpanel" id="learning-panel-concepts" aria-labelledby="learning-tab-concepts" hidden={tab !== "concepts"}>

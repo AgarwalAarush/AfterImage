@@ -78,7 +78,7 @@ test("Practice is bound to workspace navigation without altering the reviewed re
   const after=evaluateSubjectPresentationScope(currentSources,fonts);
   assert.equal(after.coreDigest,before.coreDigest);
   assert.notEqual(after.integrationDigest,before.integrationDigest);
-  for(const modified of [text.replace('href:"/practice"','href:"/other"'),text.replace("overflowY:", "overflowX:"),text.replace("Files, Layers,", "Files,"),text.replace("<main>",'<main hidden>')]){
+  for(const modified of [text.replace('href:"/practice"','href:"/other"'),text.replace("overflowY:", "overflowX:"),text.replace("Files, Layers,", "Files,"),text.replace("?false:undefined","?true:undefined"),text.replace("<main>",'<main hidden>')]){
     assert.notEqual(evaluateSubjectPresentationScope({...currentSources,[file]:modified},fonts).coreDigest,before.coreDigest);
   }
 });

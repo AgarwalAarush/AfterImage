@@ -109,7 +109,35 @@ test("reject malformed or conflicting repairs atomically without making a retain
     { slot1: { ...replacement, sourceId: "invented" } },
     { slot1: { ...replacement, question: good.question.toUpperCase() } },
   ]) {
-    await assert.rejects(repairRetrieval(previous, "", sources, async () => patch));
+    const retained = await repairRetrieval(previous, "", sources, async () => patch);
+    assert.equal(retained, previous);
+    assert.ok(retrievalDefects(arrangeQuiz(retained).quiz).length);
     assert.deepEqual(previous, original);
   }
+});
+
+test("an invalid repair keeps the checkpoint eligible for the next bounded attempt", async () => {
+  const seed = { ...draft, quiz: draft.quiz.slice(0, 2) };
+  for (const issue of ["bad source", "duplicate", "invalid model output", "bad JSON", "always invalid"]) {
+    let current = seed;
+    let calls = 0;
+    for (let attempt = 1; attempt < 3; attempt++) {
+      current = await repairRetrieval(current, "evidence", sources, async (_, schema) => {
+        calls++;
+        assert.deepEqual(outputSchema(schema).required, ["slot1"]);
+        if (calls === 2 && issue !== "always invalid") return { slot1: replacement };
+        if (issue === "invalid model output") return schema.parse({});
+        if (issue === "bad JSON") throw new SyntaxError("Truncated response");
+        if (issue === "duplicate") return { slot1: { ...replacement, question: good.question } };
+        return { slot1: { ...replacement, sourceId: "unknown" } };
+      });
+      if (!retrievalDefects(arrangeQuiz(current).quiz).length) break;
+      assert.equal(current, seed);
+    }
+    assert.equal(calls, 2);
+    assert.equal(current.quiz[1], good);
+    assert.equal(current.figures, seed.figures);
+    assert.equal(retrievalDefects(current.quiz).length > 0, issue === "always invalid");
+  }
+  await assert.rejects(repairRetrieval(seed, "", sources, async () => { throw new Error("worker unavailable"); }), /worker unavailable/);
 });

@@ -12,8 +12,8 @@ import styles from "./learning.module.css";
 
 const ORDER: Record<Depth, number> = { master: 0, understand: 1, reference: 2 };
 
-export function PapersPanel({ papers, data, save, paperId, onSelect, resume, onOpenPaper, onOpenConcept, onNewConcept, refresh, saveSession }: SessionStore & {
-  onOpenConcept: (id: string) => void; onNewConcept: (paperId: string) => void;
+export function PapersPanel({ readerPaperId, papers, data, save, paperId, onSelect, resume, onOpenPaper, onOpenConcept, onNewConcept, refresh, saveSession }: SessionStore & {
+  readerPaperId?: string; onOpenConcept: (id: string) => void; onNewConcept: (paperId: string) => void;
   papers: Paper[]; data: LearningData; save: (action: LearningAction) => Promise<boolean>; paperId: string | null;
   onSelect: (id: string | null) => void; resume: ResumeRequest | null; onOpenPaper: (id: string) => void;
 }) {
@@ -35,7 +35,7 @@ export function PapersPanel({ papers, data, save, paperId, onSelect, resume, onO
   const counts = useMemo(() => ({ all: papers.length, reference: 0, understand: 0, master: 0, ...Object.fromEntries((["reference", "understand", "master"] as Depth[]).map(d => [d, papers.filter(p => (data.depths[p.id] ?? "reference") === d).length])) }), [papers, data.depths]);
 
   const active = paperId ? papers.find(p => p.id === paperId) : undefined;
-  if (active) return <RecallView refresh={refresh} saveSession={saveSession} key={active.id} paper={active} data={data} save={save} resume={resume} onBack={() => onSelect(null)} onOpenPaper={onOpenPaper} />;
+  if (active) return <RecallView fromReader={active.id === readerPaperId} refresh={refresh} saveSession={saveSession} key={active.id} paper={active} data={data} save={save} resume={resume} onBack={() => onSelect(null)} onOpenPaper={onOpenPaper} />;
 
   const setDepth = async (id: string, depth: Depth) => {
     setBusy(id); setError("");

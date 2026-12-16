@@ -33,8 +33,8 @@ export function DepthControl({ value, onChange, disabled, label }: { value: Dept
 
 const FOLLOW_UPS = ["Quiz me on what I missed.", "Explain the mechanism more simply.", "Which math should I be able to reproduce?"];
 
-export function RecallView({ paper, data, save, refresh, saveSession, resume, onBack, onOpenPaper }: {
-  paper: Paper; data: LearningData; save: (action: LearningAction) => Promise<boolean>; resume: ResumeRequest | null;
+export function RecallView({ fromReader, paper, data, save, refresh, saveSession, resume, onBack, onOpenPaper }: {
+  fromReader: boolean; paper: Paper; data: LearningData; save: (action: LearningAction) => Promise<boolean>; resume: ResumeRequest | null;
   onBack: () => void; onOpenPaper: (id: string) => void;
 } & SessionStore) {
   const conversation = useConversation({ data, save, refresh, saveSession });
@@ -98,7 +98,7 @@ export function RecallView({ paper, data, save, refresh, saveSession, resume, on
     </div>
     <div className={styles.rowActions}>
       <DepthControl label="Study depth" value={depth} onChange={changeDepth} disabled={depthBusy} />
-      <button className="button" onClick={() => onOpenPaper(paper.id)}><ExternalLink size={14} /> Open paper</button>
+      <button className="button" onClick={() => onOpenPaper(paper.id)}>{fromReader ? <><ArrowLeft size={14} /> Return to paper</> : <><ExternalLink size={14} /> Open paper</>}</button>
     </div>
   </header>;
 
@@ -114,7 +114,7 @@ export function RecallView({ paper, data, save, refresh, saveSession, resume, on
     {!run && session.turns.length > 0 && conversation.proposals.length === 0 && conversation.added === 0 && depth !== "reference" && !session.completedAt && session.turns.length === 1 &&
       <p className={styles.hint}><Sparkles size={13} /> No new cards to review. Suggestions need matching passages from a saved reading kit.</p>}
     {finished || session.completedAt ? <div className={styles.notice} data-kind="done"><p><CheckCircle2 size={15} /> Finished. It&apos;s saved in History.</p>
-        <span className={styles.rowActions}><button className="button small" onClick={again}><RotateCcw size={13} /> Explain again</button><button className="button small primary" onClick={onBack}>Back to papers</button></span></div>
+        <span className={styles.rowActions}><button className="button small" onClick={again}><RotateCcw size={13} /> Explain again</button><button className="button small primary" onClick={fromReader ? () => onOpenPaper(paper.id) : onBack}>{fromReader ? "Return to paper" : "Back to papers"}</button></span></div>
       : session.turns.length > 0 || run ? <>
         {canSuggest && <label className={styles.hint}>
           <input type="checkbox" checked={moreCards} disabled={busy} onChange={e => setMoreCards(e.target.checked)} />

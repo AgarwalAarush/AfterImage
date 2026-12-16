@@ -1,7 +1,7 @@
 "use client";
 import type { PracticeSetup } from "@/lib/practice-selection";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, CheckCircle2, Clock, ExternalLink, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronRight, Clock, ExternalLink, RotateCcw, Trash2 } from "lucide-react";
 import { dueCards, retention, type Grade, type LearningAction, type LearningCard, type LearningData } from "@/lib/learning";
 import type { Paper } from "@/lib/types";
 import { cadenceDue, dueLabel, MODES, meanRetention, Pill, Prose, RetentionPill, titleOf, whenLabel } from "./learning-common";
@@ -115,7 +115,7 @@ export function TodayPanel({ onPrepare, active, data, papers, save, onReload, on
         <p className={styles.eyebrowText}>Today</p>
         <h2><CheckCircle2 size={22} /> You&apos;re caught up.</h2>
         <p className={styles.lede}>{next ? `Your next card is due ${whenLabel(next).toLowerCase()} at ${new Date(next).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})}.` : "Nothing is scheduled."} A longer practice session is a good use of spare time.</p>
-        <div className={styles.rowActions}><button className="button" onClick={() => onNavigate("practice")}>Open Practice</button><button className="button" onClick={() => onNavigate("papers")}>Explain a paper</button></div>
+        <div className={styles.rowActions}><button className="button" onClick={() => onNavigate("practice")}>View sessions</button><button className="button" onClick={() => onNavigate("papers")}>Explain a paper</button></div>
       </>}
     </section>
     <aside className={styles.stack}>
@@ -142,7 +142,7 @@ export function TodayPanel({ onPrepare, active, data, papers, save, onReload, on
 
 function CadenceRow({ label, detail, due, onClick }: { label: string; detail: string; due: number | null; onClick: () => void }) {
   return <li><button onClick={onClick}><span><b>{label}</b><small>{detail}</small></span>
-    {due !== null && <Pill kind={due <= 0 ? "mid" : "neutral"}>{due <= 0 ? "Due" : `${due}d`}</Pill>}</button></li>;
+    <span className={styles.cadenceAction}>{due !== null && <Pill kind={due <= 0 ? "mid" : "neutral"}>{due <= 0 ? "Due" : `${due}d`}</Pill>}<ChevronRight aria-hidden="true" size={16} /></span></button></li>;
 }
 
 function ReviewCard({ card, run, busy, error, papers, data, onReveal, onGrade, onRemove, onReload, onLeave, onOpenPaper, onOpenConcept }: {
@@ -197,7 +197,7 @@ function Summary({ run, remaining, onContinue, onLeave, onNavigate }: { run: Run
     </>}
     <div className={styles.rowActions}>
       {remaining > 0 && <button className="button primary" onClick={onContinue}>Review {Math.min(remaining, SESSION_LIMIT)} more</button>}
-      <button className="button" onClick={() => onNavigate("practice")}>Open Practice</button>
+      <button className="button" onClick={() => onNavigate("practice")}>View sessions</button>
       <button className="text-button" onClick={onLeave}>Done</button>
     </div>
   </section>;

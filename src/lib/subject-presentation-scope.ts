@@ -69,6 +69,7 @@ function baselineCoreBytes(file:string,text:string,sources:SubjectPresentationSo
 const frameFile = "src/components/workspace-frame.tsx";
 function readerFrame(text:string) {
   const edits = [
+    ['href={href} prefetch={href==="/practice"?false:undefined} className=', 'href={href} className='],
     ["Compass, Files, Layers, PanelLeftClose", "Compass, Files, PanelLeftClose"],
     ['className="site-sidebar" style={{overflowY:"auto",scrollbarWidth:"none"}}', 'className="site-sidebar"'],
     ['            {href:"/practice", label:"Practice", Icon:Layers},\n            {href:"/subjects"', '            {href:"/subjects"'],

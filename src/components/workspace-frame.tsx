@@ -39,7 +39,7 @@ export function WorkspaceFrame({ navigationExpanded, toggleNavigation, pathname,
             {href:"/documents", label:"Documents", Icon:Files},
           ].map(({href,label,Icon}) => {
             const active=pathname===href || (href==="/library" && pathname.startsWith("/papers/")) || (["/documents","/subjects"].includes(href) && pathname.startsWith(href+"/"));
-            return <Link key={href} href={href} className={active?"active":""} aria-current={active?"page":undefined} aria-label={label} title={navigationExpanded?undefined:label}><Icon size={20}/><span>{label}</span></Link>;
+            return <Link key={href} href={href} prefetch={href==="/practice"?false:undefined} className={active?"active":""} aria-current={active?"page":undefined} aria-label={label} title={navigationExpanded?undefined:label}><Icon size={20}/><span>{label}</span></Link>;
           })}
           <button onClick={()=>setPaletteOpen(true)} aria-label="Add a paper" title={navigationExpanded?undefined:"Add a paper"}><Plus size={20}/><span>Add a paper</span></button>
         </nav>

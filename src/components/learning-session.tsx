@@ -196,7 +196,7 @@ export function PracticePanel({ setup, papers, data, save, refresh, saveSession,
     return <div className={styles.stack}>
       <header className={styles.runHeader}>
         <div>
-          <button className="text-button" onClick={() => { setView("home"); }}><ArrowLeft size={14} /> Practice</button>
+          <button className="text-button" onClick={() => { setView("home"); }}><ArrowLeft size={14} /> Sessions</button>
           <h2>{MODES[m].label}</h2>
           <div className={styles.paperChips}>{session.paperIds.map(id => <button key={id} className={styles.paperChip} onClick={() => onOpenPaper(id)} title="Open paper">{titleOf(paperMap, id)}</button>)}</div>
         </div>
@@ -208,7 +208,7 @@ export function PracticePanel({ setup, papers, data, save, refresh, saveSession,
       {conversation.saveError && <div className={styles.notice} role="alert" data-kind="error"><p>{conversation.saveError}</p>{conversation.canRetrySave && <button className="button small" onClick={conversation.retrySave}>Save again</button>}</div>}
       {finishError && <div className={styles.notice} role="alert" data-kind="error"><p>Couldn&apos;t mark the session finished. Try again.</p></div>}
       <Transcript session={session} run={run} mode={m} onRetry={conversation.retry} onRecheck={conversation.recheck} />
-      {done ? <div className={styles.notice} data-kind="done"><p><CheckCircle2 size={15} /> Finished {longDate(session.completedAt!)}. It&apos;s saved in History.</p><button className="button small" onClick={() => setView("home")}>Back to Practice</button></div>
+      {done ? <div className={styles.notice} data-kind="done"><p><CheckCircle2 size={15} /> Finished {longDate(session.completedAt!)}. It&apos;s saved in History.</p><button className="button small" onClick={() => setView("home")}>Back to sessions</button></div>
         : !session.turns.length && !run ? <div className={styles.notice} data-kind="info"><p>The tutor hasn&apos;t started yet.</p><button className="button small primary" onClick={() => conversation.send("")}>Start</button></div>
         : <Composer value={reply} onChange={setReply} onSend={submit} busy={busy} chips={QUICK[m]} placeholder="Answer in your own words. Reasoning out loud is welcome." />}
     </div>;
@@ -218,7 +218,7 @@ export function PracticePanel({ setup, papers, data, save, refresh, saveSession,
     const copy = FOCUS_COPY[mode];
     return <div className={styles.stack}>
       <header className={styles.runHeader}><div>
-        <button className="text-button" onClick={() => setView("home")}><ArrowLeft size={14} /> Practice</button>
+        <button className="text-button" onClick={() => setView("home")}><ArrowLeft size={14} /> Sessions</button>
         <h2>{MODES[mode].label}</h2><p className={styles.lede}>{MODES[mode].blurb}</p></div></header>
       <div className={styles.setupGrid}>
         <section className={styles.card}>
@@ -241,7 +241,7 @@ export function PracticePanel({ setup, papers, data, save, refresh, saveSession,
 
   const open = data.sessions.filter(s => s.mode !== "recall" && (s.turns.length || s.pending || s.failed) && !s.completedAt);
   return <div className={styles.stack}>
-    <header className={styles.sectionHeader}><div><h2>Practice</h2><p className={styles.lede}>Longer, conversational sessions that go deeper than flashcards.</p></div></header>
+    <header className={styles.sectionHeader}><div><h2>Sessions</h2><p className={styles.lede}>Longer, conversational sessions that go deeper than flashcards.</p></div></header>
     <div className={styles.modeGrid}>
       {(Object.keys(MODE_ICON) as (keyof typeof MODE_ICON)[]).map(key => {
         const due = cadenceDue(data.sessions, key), last = lastCompleted(data.sessions, key);

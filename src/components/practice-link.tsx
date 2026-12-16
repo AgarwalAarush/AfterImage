@@ -19,5 +19,5 @@ export function PracticeLink() {
     document.addEventListener("visibilitychange", refresh);
     return () => { controller.abort(); document.removeEventListener("visibilitychange", refresh); };
   }, []);
-  return <Link href="/practice" className="text-button"><Layers size={15} />Practice{due > 0 ? ` · ${due} due` : ""}</Link>;
+  return <Link prefetch={false} href="/practice" className="text-button"><Layers size={15} />Practice{due > 0 ? ` · ${due} due` : ""}</Link>;
 }
