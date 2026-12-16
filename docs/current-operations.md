@@ -1,6 +1,12 @@
 # Current operations
 
-Updated October 6, 2026. Start here before older hosting and outage records.
+Updated December 15, 2026. Start here before older hosting and outage records.
+
+## Production review policy
+
+On December 15 the owner moved routine shared-workspace review to immediately after promotion. Dia remains available for occasional audits. This supersedes older workspace review timing throughout the release notes. Record the deployed commit and deployment ID. Start a separate reviewer for that revision as soon as the alias moves. Check authenticated reading and Practice, source and article navigation, layout, keyboard actions, and error paths. Exercise mutations only with isolated fixtures on MacServer. Report findings with reproduction steps, fix regressions promptly, and verify the fix. Keep the previous deployment available for rollback.
+
+The build still audits every route, feature boundary, renderer, source, formula, parent, beat, transition, geometry and font. For the unchanged PDF reader, the audit pins the actual shipped record and compares the core and helper bytes. A different integration digest invalidates the historical workspace receipt without discarding unchanged diagram approvals. No workspace receipt can approve a reader change.
 
 ## Web source and release identity
 

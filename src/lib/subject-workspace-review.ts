@@ -66,16 +66,28 @@ const ownerPdfReaderExceptionSchema = z.object({
   sourceDigests:z.object(Object.fromEntries(Object.entries(subjectPdfReaderAuthorizedSources).map(([file,value])=>[file,z.literal(value)]))).strict(),
   waivedChecks:z.tuple([z.literal("pdf-reader-browser-review"),z.literal("shared-workspace-browser-review")]),
 }).strict();
-/** Owner exception only: original scientific and every-beat approvals still apply. */
+// The shipped PDF release is the baseline for unchanged reader bytes. Its
+// workspace receipt remains historical and cannot attest to a newer workspace.
+// Verify the original record itself as well as every approved source and font.
+export async function subjectApprovedPdfCore(scope:Awaited<ReturnType<typeof subjectPresentationScope>>,root=process.cwd()) {
+  try {
+    const bytes=await readFile(path.join(root,"src/content/subjects/pdf-reader-owner-exception.json"));
+    if(hash(bytes)!=="3a688c67c628e61cf8ac031cdc47475535f76e64c8eb459282415947a80a08cd")return false;
+    return await pdfReaderMatches(scope,ownerPdfReaderExceptionSchema.parse(JSON.parse(bytes.toString("utf8"))),root);
+  } catch {return false;}
+}
+async function pdfReaderMatches(scope:Awaited<ReturnType<typeof subjectPresentationScope>>,exception:z.infer<typeof ownerPdfReaderExceptionSchema>,root:string) {
+  const allowedFailures=["src/app/globals.css","src/app/ui.css","src/components/paper-assistant.tsx","src/components/paper-pdf.tsx"].map(file=>`core-changed:${file}`).sort();
+  if(JSON.stringify([...scope.legacyCore.failures].sort())!==JSON.stringify(allowedFailures))return false;
+  if(exception.coreDigest!==scope.coreDigest||exception.legacyPresentationDigest!==scope.legacyCore.legacyPresentationDigest)return false;
+  const current=await Promise.all(Object.entries(subjectPdfReaderAuthorizedSources).map(async([file,expected])=>hash(await readFile(path.join(root,file)))===expected));
+  return current.every(Boolean);
+}
+/** Historical receipt verification still requires both digests. */
 export async function subjectOwnerPdfReaderAccepted(scope:Awaited<ReturnType<typeof subjectPresentationScope>>,root=process.cwd()) {
   try {
-    const allowedFailures=["src/app/globals.css","src/app/ui.css","src/components/paper-assistant.tsx","src/components/paper-pdf.tsx"].map(file=>`core-changed:${file}`).sort();
-    if(JSON.stringify([...scope.legacyCore.failures].sort())!==JSON.stringify(allowedFailures))return false;
     const exception=ownerPdfReaderExceptionSchema.parse(JSON.parse(await readFile(path.join(root,"src/content/subjects/pdf-reader-owner-exception.json"),"utf8")));
-    if(exception.coreDigest!==scope.coreDigest||exception.integrationDigest!==scope.integrationDigest||
-      exception.legacyPresentationDigest!==scope.legacyCore.legacyPresentationDigest)return false;
-    const current=await Promise.all(Object.entries(subjectPdfReaderAuthorizedSources).map(async([file,expected])=>hash(await readFile(path.join(root,file)))===expected));
-    return current.every(Boolean);
+    return exception.integrationDigest===scope.integrationDigest && await pdfReaderMatches(scope,exception,root);
   } catch {return false;}
 }
 // Invert only the three approved prose-width edits, including the adjacent

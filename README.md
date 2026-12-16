@@ -16,7 +16,7 @@ The [October 6 production source reconciliation](docs/production-source-reconcil
 
 Next reads keeps its “Updating suggestions…” header indicator while refilling the shortlist, with the duplicate progress bar removed. See [suggestion refresh feedback](docs/suggestion-refresh-feedback-2026-10-06.md). The owner authorized deploying reconciled `main` without the pending Dia workspace check; the [source-bound release exception](docs/owner-workspace-release-2026-10-06.md) records that instruction without claiming an independent review or relaxing the existing diagram approvals.
 
-Recommendation pages and styles now have separate owners from the shared reader. The authorized [Subjects presentation scope gate](docs/scoped-subjects-presentation-2026-10-03.md) distinguishes unchanged diagram presentation from shared notifications. Independent workspace acceptance remains the normal workflow; the October 6 owner exception permits this exact reconciled source release.
+Recommendation pages and styles now have separate owners from the shared reader. The authorized [Subjects presentation scope gate](docs/scoped-subjects-presentation-2026-10-03.md) distinguishes unchanged diagram presentation from shared notifications. The [current release process](docs/current-operations.md) runs workspace review immediately after deployment. Reader core and diagram approval checks still run before publication.
 
 Library study figures now use compact captions with a small teaching-example or reported-evidence label beside their source, replacing the prominent disclaimer section. See [study-figure captions](docs/study-figure-captions-2026-10-03.md).
 

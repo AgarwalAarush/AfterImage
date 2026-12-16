@@ -70,9 +70,9 @@ test("actual mechanism publication preserves every gate across scoped legacy com
         waivedCheck:"shared-workspace-browser-review",...overrides}));
     }
 
-    await t.test("missing workspace receipt withholds an otherwise valid legacy mechanism",async()=>{
+    await t.test("an unchanged reader can ship without a workspace receipt",async()=>{
       await rm(receiptFile,{force:true});
-      assert.equal(await getSubjectMechanism(lesson),null);
+      assert.deepEqual((await getSubjectMechanism(lesson))?.review,original.review);
       assert.ok(await getSubjectMechanism(lesson,{allowSourcePassed:true}),"development source review still uses the scientific gates without granting publication");
     });
     await t.test("exact legacy core and matching current workspace receipt preserve the original per-beat approval",async()=>{
@@ -89,7 +89,7 @@ test("actual mechanism publication preserves every gate across scoped legacy com
           {coreDigest:"0".repeat(64)},{integrationDigest:"0".repeat(64)},{legacyPresentationDigest:"0".repeat(64)},
           {kind:"independent-review"},{waivedCheck:"all-publication-checks"},{reviewerId:"invented-reviewer"},{authorizedBy:"worker"},
         ]) {
-          await exception(scope,overrides);assert.equal(await getSubjectMechanism(lesson),null);
+          await exception(scope,overrides);assert.equal(await subjectWorkspaceAccepted(scope),false);
         }
         await exception();
         const file="src/components/subject-reader.tsx",bytes=await readFile(file);
@@ -105,12 +105,13 @@ test("actual mechanism publication preserves every gate across scoped legacy com
         await resetMechanism();assert.ok(await getSubjectMechanism(lesson));
       } finally {await rm(exceptionFile,{force:true});await resetMechanism();await receipt();}
     });
-    await t.test("stale or malformed workspace receipts reject publication",async()=>{
+    await t.test("stale or malformed workspace receipts never count as current reviews",async()=>{
       for(const key of ["coreDigest","integrationDigest","legacyPresentationDigest"]) {
         await receipt(scope,{[key]:"0".repeat(64)});
-        assert.equal(await getSubjectMechanism(lesson),null,key);
+        assert.equal(await subjectWorkspaceAccepted(scope),false,key);
       }
-      await receipt(scope,{viewCount:3});assert.equal(await getSubjectMechanism(lesson),null);
+      await receipt(scope,{viewCount:3});assert.equal(await subjectWorkspaceAccepted(scope),false);
+      assert.ok(await getSubjectMechanism(lesson));
       await receipt();assert.ok(await getSubjectMechanism(lesson));
     });
     await t.test("a changed core rejects legacy approval even with a receipt matching those changed bytes",async()=>{
@@ -122,13 +123,14 @@ test("actual mechanism publication preserves every gate across scoped legacy com
         assert.equal(await getSubjectMechanism(lesson),null);
       } finally {await writeFile(file,bytes);await receipt();}
     });
-    await t.test("Library renderer reconciliation retains diagram approval only with a fresh matching workspace receipt",async()=>{
+    await t.test("Library-only integration changes preserve diagram approval and invalidate the workspace receipt",async()=>{
       const historical=Object.fromEntries(await Promise.all(reconciledCoreFiles.map(async file=>[file,await readFile(file)])));
       try {
         for(const file of reconciledCoreFiles)await writeFile(file,currentRenderers[file]);
         const changed=await subjectPresentationScope(root);assert.equal(changed.legacyCore.equivalent,true);
         assert.equal(changed.coreDigest,scope.coreDigest);assert.notEqual(changed.integrationDigest,scope.integrationDigest);
-        assert.equal(await getSubjectMechanism(lesson),null,"old workspace receipt must not accept a changed Library integration");
+        assert.equal(await subjectWorkspaceAccepted(changed),false);
+        assert.ok(await getSubjectMechanism(lesson));
         await receipt(changed);assert.equal(await subjectWorkspaceAccepted(changed),true);
         assert.deepEqual((await getSubjectMechanism(lesson))?.review,original.review,"diagram approvals remain byte-identical");
       } finally {
@@ -240,6 +242,20 @@ test("actual mechanism publication preserves every gate across scoped legacy com
         for(const [file,bytes] of Object.entries(pdfSources))await writeFile(file,bytes);
         const changed=await subjectPresentationScope(root);
         assert.equal(await getSubjectMechanism(lesson),null,"missing owner record withholds publication");
+        await copyFile(path.join(originalCwd,pdfExceptionFile),pdfExceptionFile);
+        assert.equal(await subjectWorkspaceAccepted(changed),false);
+        assert.deepEqual((await getSubjectMechanism(lesson))?.review,original.review);
+        const integrationOnly = "src/components/app-notifications.tsx";
+        const previous = await readFile(integrationOnly);
+        try {
+          await writeFile(integrationOnly,Buffer.concat([previous,Buffer.from("\n// changed workspace\n")]));
+          assert.deepEqual((await getSubjectMechanism(lesson))?.review,original.review);
+          await writeFile("src/components/paper-loading.tsx","// changed reader dependency");
+          assert.equal(await getSubjectMechanism(lesson),null);
+        } finally {
+          await writeFile(integrationOnly,previous);
+          await writeFile("src/components/paper-loading.tsx",pdfSources["src/components/paper-loading.tsx"]);
+        }
         await pdfException(changed);
         assert.equal(await subjectOwnerPdfReaderAccepted(changed),true);
         assert.deepEqual((await getSubjectMechanism(lesson))?.review,original.review,"existing every-beat review remains unchanged");
