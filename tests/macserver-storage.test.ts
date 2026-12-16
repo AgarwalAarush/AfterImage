@@ -87,17 +87,42 @@ test("Vercel-to-macserver bridge authenticates requests and preserves SQLite ver
     // The listener is deliberately absent from the port forwarded by Cloudflare.
     assert.equal((await fetch(`${origin}/internal/assistant/events`,{headers:{Authorization:`Bearer ${wakeToken}`}})).status,404);
     const wakeStop=new AbortController();
-    const wakeResponse=await fetch(`http://127.0.0.1:${wakePort}/internal/assistant/events`,{headers:{Authorization:`Bearer ${wakeToken}`},signal:wakeStop.signal});
+    const wakeResponse=await fetch(`http://127.0.0.1:${wakePort}/internal/assistant/events`,{headers:{Authorization:`Bearer ${wakeToken}`},signal:AbortSignal.any([wakeStop.signal, AbortSignal.timeout(8000)])});
     const wakeReader=wakeResponse.body!.getReader(),wakeDecoder=new TextDecoder();
     assert.equal(wakeDecoder.decode((await wakeReader.read()).value),"event: connected\ndata: {}\n\n");
     const asked=await macserverRequest<{id:string}>({action:"assistant",operation:{op:"enqueue",input:{action:"ask",id:turnId,conversationId,target:{kind:"subject",id:"attention-is-all-you-need"},question:"Explain attention",selection:""},evidence:{title:"Test lesson",arxivId:"1706.03762",digest:"a".repeat(64),sources:[],material:{},scope:"lesson"}}});
     assert.equal(asked.id,turnId);
+    assert.equal(wakeDecoder.decode((await wakeReader.read()).value),"event: ready\ndata: {}\n\n");
+    // Both a paper assistant and Practice can wake a sleeping worker. No
+    // learning text, evidence or IDs should appear on the notification socket.
+    const id = randomUUID(), paperId = "2401.04088";
+    const queued = await macserverRequest<{id:string}>({action:"assistant", operation:{
+      op:"learningEnqueue", input:{id, sessionId:id, paperIds:[paperId], mode:"recall",
+        input:"Private recall of sparse routing", generateCards:false},
+      evidence:[{paperId, arxivId:paperId, title:"Mixtral", scope:"abstract", digest:"b".repeat(64),
+        sources:[{id:"abstract", label:"Abstract", excerpt:"Sparse experts", url:"https://arxiv.org/abs/2401.04088", saved:true}]}],
+    }});
+    assert.equal(queued.id,id);
     assert.equal(wakeDecoder.decode((await wakeReader.read()).value),"event: ready\ndata: {}\n\n");
     wakeStop.abort();
     const claimed=await macserverRequest<{request:{id:string;leaseToken:string}}>({action:"assistant",operation:{op:"claim"}});
     await macserverRequest({action:"assistant",operation:{op:"update",action:"complete",id:turnId,leaseToken:claimed.request.leaseToken,answer:"Test answer"}});
     const restored=await macserverRequest<{answer:string;leaseToken?:string}>({action:"assistant",operation:{op:"get",id:turnId}});
     assert.equal(restored.answer,"Test answer");assert.equal(restored.leaseToken,undefined);
+    assert.equal((await snapshot()).version,1);
+
+    assert.deepEqual(await macserverRequest({action:"assistant",operation:{op:"claim"}}),{request:null});
+    const tutor = await macserverRequest<{request:{id:string; leaseToken:string}}>({
+      action:"assistant", operation:{op:"claim", capability:"learning-v1"},
+    });
+    assert.equal(tutor.request.id,id);
+    await macserverRequest({action:"assistant", operation:{op:"update", action:"complete",
+      ...tutor.request, answer:"Inspect the routing decision. [source:p1-s1]"}});
+    const history = await macserverRequest<import("../src/lib/learning").PracticePage>({action:"learning",operation:{op:"page"}});
+    const record = history.items.find(item=>item.kind==="session");
+    assert.ok(record && record.value.id === id);
+    assert.equal(record.value.pending,undefined);
+    assert.match(record.value.turns[0].answer,/arxiv.org\/abs\/2401\.04088/);
     assert.equal((await snapshot()).version,1);
 
     const content = Buffer.from("# Private guide\n\nA useful explanation saved outside the paper state.\n");
