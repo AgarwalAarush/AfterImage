@@ -14,9 +14,15 @@ function dependsOnPosition(text: string) {
   // phrase, distinguish "these two options" from "these two variances".
   const references = text.split(/\b(?:all|none|both|either|neither|any|each) of these\b\s*/i);
   for (const rest of references.slice(1)) {
-    const answerGroup = /^(?:(?:two|three|2|3|other|remaining|previous|preceding|following|listed|given|possible|proposed|available|above|below|multiple-choice|answer) )*(?:choices|answers|options|alternatives|statements|responses)\b/i;
     const predicate = /^(?:are|is|were|was|would|could|can|will|must|might|should|apply|applies|hold|holds)\b/i;
-    if (!rest || /^[.,:;!?]/.test(rest) || answerGroup.test(rest) || predicate.test(rest)) return true;
+    if (!rest || /^[.,:;!?]/.test(rest) || predicate.test(rest)) return true;
+
+    // A response or an alternative can itself be the subject of a prediction.
+    // For an explicit group, check for a bare label or a judgment of correctness.
+    const group = rest.match(/^(?:(?:two|three|2|3|other|remaining|previous|preceding|following|listed|given|possible|proposed|available|above|below|multiple-choice|answer) )*(?:choices|answers|options|alternatives|statements|responses)\b/i);
+    if (!group) continue;
+    const tail = rest.slice(group[0].length).trimStart();
+    if (!tail || /^[.,:;!?]/.test(tail) || /^(?:(?:are|is|were|was|would|could|can|will|must|might|should|be|both|all|not|equally|also) )*(?:correct|incorrect|true|false|valid|invalid|right|wrong|applicable|apply|applies|hold|holds)\b/i.test(tail)) return true;
   }
   const named = /\b(?:both|either|neither|options?|choices?|answers?)\s+\(?[abc]\)?\s+(?:and|or|nor|&)\s+\(?[abc]\b/i;
   const pair = /^(?:only )?\(?[abc]\)?\s+(?:and|or|&)\s+\(?[abc]\)?(?: only| (?:are|is) (?:both |either )?(?:correct|true|false|valid|incorrect))?$/i;

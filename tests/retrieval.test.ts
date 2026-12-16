@@ -39,12 +39,15 @@ test("distinguish references to these options from technical noun phrases", () =
   for (const text of [
     "Both of these variances halve.", "Each of these two gradients vanishes.",
     "None of these estimates is unbiased.", "Both of these two models produce answers.",
+    "Both of these responses decay exponentially.", "Both of these responses are correlated.",
+    "Both of these alternatives require more memory.", "Both of these responses would be delayed.",
     "Both of these answer distributions shift.", "Both of these proposed estimators are consistent.",
   ]) assert.deepEqual(check(text), [], text);
   for (const text of [
     "Both of these.", "All of these", "None of these options", "Either of these is true.",
     "Both of these are correct.", "Both of these two options are correct.",
     "None of these answer choices is correct.", "All of these three possible answers.",
+    "Both of these responses are correct.", "Both of these alternatives would be equally valid.",
     "Neither of these would apply.", "Each of these listed choices is valid.",
   ]) assert.match(check(text)[0], /position-dependent/, text);
 });
