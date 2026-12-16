@@ -48,6 +48,7 @@ test("distinguish references to these options from technical noun phrases", () =
     "Both of these are correct.", "Both of these two options are correct.",
     "None of these answer choices is correct.", "All of these three possible answers.",
     "Both of these responses are correct.", "Both of these alternatives would be equally valid.",
+    "None of these choices is the correct answer.", "Both of these two options are technically correct.",
     "Neither of these would apply.", "Each of these listed choices is valid.",
   ]) assert.match(check(text)[0], /position-dependent/, text);
 });

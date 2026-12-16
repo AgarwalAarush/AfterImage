@@ -22,7 +22,9 @@ function dependsOnPosition(text: string) {
     const group = rest.match(/^(?:(?:two|three|2|3|other|remaining|previous|preceding|following|listed|given|possible|proposed|available|above|below|multiple-choice|answer) )*(?:choices|answers|options|alternatives|statements|responses)\b/i);
     if (!group) continue;
     const tail = rest.slice(group[0].length).trimStart();
-    if (!tail || /^[.,:;!?]/.test(tail) || /^(?:(?:are|is|were|was|would|could|can|will|must|might|should|be|both|all|not|equally|also) )*(?:correct|incorrect|true|false|valid|invalid|right|wrong|applicable|apply|applies|hold|holds)\b/i.test(tail)) return true;
+    // The judgment can be qualified ("technically correct", "the correct answer").
+    const judgment = /\b(?:correct|incorrect|true|false|valid|invalid|right|wrong|applicable|apply|applies|hold|holds)\b/i;
+    if (!tail || /^[.,:;!?]/.test(tail) || judgment.test(tail)) return true;
   }
   const named = /\b(?:both|either|neither|options?|choices?|answers?)\s+\(?[abc]\)?\s+(?:and|or|nor|&)\s+\(?[abc]\b/i;
   const pair = /^(?:only )?\(?[abc]\)?\s+(?:and|or|&)\s+\(?[abc]\)?(?: only| (?:are|is) (?:both |either )?(?:correct|true|false|valid|incorrect))?$/i;
