@@ -36,7 +36,8 @@ stage_rehearsal() {
   REHEARSAL="$PRIVATE/migration/assistant-wake-rehearsal-$$"
   /usr/bin/install -d -o _afterimage -g wheel -m 700 "$REHEARSAL"
   for file in "${BRIDGE_FILES[@]}"; do
-    /usr/bin/install -d -o _afterimage -g wheel -m 700 "$REHEARSAL/$(dirname "$file")"
+    # install -d applies ownership only to the last component on macOS.
+    /usr/bin/sudo -u _afterimage /bin/mkdir -p "$REHEARSAL/$(dirname "$file")"
     /usr/bin/install -o _afterimage -g wheel -m 600 "$STAGE/$file" "$REHEARSAL/$file"
   done
   # macOS enforces readlink permissions on symlinks created under umask 077.

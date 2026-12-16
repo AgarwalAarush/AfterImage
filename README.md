@@ -1,6 +1,6 @@
 # AfterImage
 
-The MacServer installer creates private dependency links under the account that loads each service. See [Practice rollout](docs/research-practice.md).
+The MacServer installer creates private rehearsal directories and dependency links under the account that loads each service. See [Practice rollout](docs/research-practice.md).
 
 Concept edits detect conflicting changes after a refresh. Earlier explanations preserve unsent drafts. Recall follow-ups can generate new evidence-backed cards on request. New quizzes get a standalone retrieval check and targeted repair before visual review.
 
