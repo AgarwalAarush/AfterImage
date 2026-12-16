@@ -22,8 +22,9 @@ function dependsOnPosition(text: string) {
     const group = rest.match(/^(?:(?:two|three|2|3|other|remaining|previous|preceding|following|listed|given|possible|proposed|available|above|below|multiple-choice|answer) )*(?:choices|answers|options|alternatives|statements|responses)\b/i);
     if (!group) continue;
     const tail = rest.slice(group[0].length).trimStart();
-    // The judgment can be qualified ("technically correct", "the correct answer").
-    const judgment = /\b(?:correct|incorrect|true|false|valid|invalid|right|wrong|applicable|apply|applies|hold|holds)\b/i;
+    // Match a judgment as the main predicate. A directional "right" or
+    // subordinate "when the assumptions hold" doesn't judge the choices.
+    const judgment = /^(?:(?:are|is|were|was|be|would|could|can|will|must|might|should|both|all|not|the|a|an|in fact|almost|[a-z]+ly) )*(?:correct|incorrect|true|false|valid|invalid|right|wrong|applicable|apply|applies|hold|holds)\b/i;
     if (!tail || /^[.,:;!?]/.test(tail) || judgment.test(tail)) return true;
   }
   const named = /\b(?:both|either|neither|options?|choices?|answers?)\s+\(?[abc]\)?\s+(?:and|or|nor|&)\s+\(?[abc]\b/i;

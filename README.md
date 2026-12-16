@@ -2,7 +2,7 @@
 
 The MacServer installer creates private rehearsal directories and dependency links under the account that loads each service. See [Practice rollout](docs/research-practice.md).
 
-Concept saves preserve continued typing. Daily review skips cards graded in another tab after reload. Concept edits detect conflicting changes after a refresh. Earlier explanations preserve unsent drafts. Recall follow-ups can generate new evidence-backed cards on request. New quizzes get a standalone retrieval check and targeted repair before visual review. The check distinguishes references like “both of these options are technically correct” from predictions like “both of these responses decay exponentially”.
+Concept saves preserve continued typing. Daily review skips cards graded in another tab after reload. Concept edits detect conflicting changes after a refresh. Earlier explanations preserve unsent drafts. Recall follow-ups can generate new evidence-backed cards on request. New quizzes get a standalone retrieval check and targeted repair before visual review. The check distinguishes references like “both of these options are technically correct” from predictions like “both of these responses shift to the right”.
 
 [Research practice](docs/research-practice.md) connects paper recall, source-grounded tutor feedback, linked concepts, adaptive card review, interviews and synthesis. Open Practice from For you or Library, or start recall at the end of a paper. History can resume a pending request after navigation. Concept links and recent difficult reviews guide paper selection. The feature needs coordinated bridge, web and worker releases. The release guide covers packaging, upgrading an existing wake listener and checking a restored practice database.
 

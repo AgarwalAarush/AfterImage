@@ -41,6 +41,8 @@ test("distinguish references to these options from technical noun phrases", () =
     "None of these estimates is unbiased.", "Both of these two models produce answers.",
     "Both of these responses decay exponentially.", "Both of these responses are correlated.",
     "Both of these alternatives require more memory.", "Both of these responses would be delayed.",
+    "Both of these responses shift to the right.", "Both of these responses decay exponentially when the assumptions hold.",
+    "Both of these responses are shifted to the right.", "Both of these alternatives fail when the premise is false.",
     "Both of these answer distributions shift.", "Both of these proposed estimators are consistent.",
   ]) assert.deepEqual(check(text), [], text);
   for (const text of [
