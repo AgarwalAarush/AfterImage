@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clientRequest } from "@/lib/client-request";
-import { emptyLearning, mergePractice, type LearningAction, type LearningData, type LearningSession, type PracticePage } from "@/lib/learning";
+import { emptyLearning, mergePractice, type Concept, type LearningAction, type LearningData, type LearningSession, type PracticePage } from "@/lib/learning";
 
 async function readPage(url: string, init?: RequestInit): Promise<PracticePage> {
   const response = await clientRequest(url, init);
@@ -54,9 +54,14 @@ export function useLearning() {
 
   // Serialize dependent writes (e.g. save a concept, then link a card to it).
   // A lost response may mean a write committed. Do not replay it.
-  const write = useCallback((action: LearningAction) => {
+  const write = useCallback((action: LearningAction, original?: Concept) => {
     const result = chain.current.then(async () => {
       if (!ready.current) return null;
+      // A queued refresh can complete after Save was clicked but before the POST.
+      if (original && JSON.stringify(current.current.concepts.find(c => c.id === original.id)) !== JSON.stringify(original)) {
+        setError("This concept changed elsewhere. Copy your draft before reopening the latest version.");
+        return null;
+      }
       try {
         const page = await readPage("/api/learning", {
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -73,7 +78,7 @@ export function useLearning() {
     chain.current = result.then(() => {});
     return result;
   }, []);
-  const save = useCallback(async (action: LearningAction) => !!await write(action), [write]);
+  const save = useCallback(async (action: LearningAction, original?: Concept) => !!await write(action, original), [write]);
   const saveSession: SessionStore["saveSession"] = useCallback(async action => {
     const page = await write(action);
     const item = page?.items.find(item => item.kind === "session" && item.value.id === action.id);

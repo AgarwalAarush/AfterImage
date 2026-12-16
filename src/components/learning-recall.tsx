@@ -47,6 +47,7 @@ export function RecallView({ paper, data, save, refresh, saveSession, resume, on
   const [depthBusy, setDepthBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [finished, setFinished] = useState(false);
+  const submitted = useRef<{id:string; answers:string[]} | null>(null);
   const field = useRef<HTMLTextAreaElement | null>(null);
   const handled = useRef(0);
   const depth = data.depths[paper.id] ?? "reference";
@@ -59,7 +60,13 @@ export function RecallView({ paper, data, save, refresh, saveSession, resume, on
     conversation.begin(resume.session);
     setView("review"); setFinished(Boolean(resume.session.completedAt));
   }, [resume, paper.id, conversation]);
-  useEffect(() => { if (session?.turns.length && !resume && !conversation.saveError) writeDraft(paper.id, RECALL_PROMPTS.map(() => "")); }, [session?.turns.length, paper.id, resume, conversation.saveError]);
+  useEffect(() => {
+    const pending = submitted.current;
+    if (!pending || session?.id !== pending.id || !session.turns.length || conversation.saveError) return;
+    if (JSON.stringify(readDraft(paper.id)) === JSON.stringify(pending.answers))
+      writeDraft(paper.id, RECALL_PROMPTS.map(() => ""));
+    submitted.current = null;
+  }, [session?.id, session?.turns.length, paper.id, conversation.saveError]);
 
   const update = (value: string) => setAnswers(current => { const next = current.map((a, i) => i === step ? value : a); writeDraft(paper.id, next); return next; });
   const go = (next: number) => { setStep(next); queueMicrotask(() => field.current?.focus()); };
@@ -71,11 +78,13 @@ export function RecallView({ paper, data, save, refresh, saveSession, resume, on
   const submit = () => {
     if (!written || run) return;
     const text = RECALL_PROMPTS.map((p, i) => `## ${p.title}\n${answers[i].trim() || "(no answer)"}`).join("\n\n");
-    conversation.begin({ id: crypto.randomUUID(), mode: "recall", paperIds: [paper.id], turns: [], updatedAt: new Date().toISOString() });
+    const id = crypto.randomUUID();
+    submitted.current = {id, answers};
+    conversation.begin({ id, mode: "recall", paperIds: [paper.id], turns: [], updatedAt: new Date().toISOString() });
     setView("review"); setFinished(false); setReply("");
     conversation.send(text, { generateCards: depth !== "reference" });
   };
-  const again = () => { conversation.begin(null); setAnswers(RECALL_PROMPTS.map(() => "")); writeDraft(paper.id, RECALL_PROMPTS.map(() => "")); setStep(0); setView("write"); setFinished(false); };
+  const again = () => { conversation.begin(null); setAnswers(readDraft(paper.id)); setStep(0); setView("write"); setFinished(false); };
   const canSuggest = depth !== "reference" && conversation.proposals.length === 0;
   const sendReply = () => { if (reply.trim()) { conversation.send(reply, {generateCards: moreCards && canSuggest}); setReply(""); setMoreCards(false); } };
   const paperMap = useMemo(() => new Map([[paper.id, paper]]), [paper]);

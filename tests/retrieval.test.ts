@@ -19,3 +19,10 @@ test("flag duplicate, trivia, context-dependent, and shuffle-dependent quiz draf
   options[0].text = "None of the above.";
   assert.equal(retrievalDefects([{...item, options}]).length, 2);
 });
+
+test("combinations of option letters cannot depend on their original positions", () => {
+  for (const text of ["Both A and B", "B and C only", "Neither A nor C", "Options A and B."]) {
+    const options = [...item.options.slice(0, 2), { text, explanation: "A separate choice." }];
+    assert.match(retrievalDefects([{...item,options}])[0], /position-dependent/);
+  }
+});

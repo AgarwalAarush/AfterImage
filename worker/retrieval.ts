@@ -22,7 +22,8 @@ export function retrievalDefects(quiz: Item[]): string[] {
       report("Restate the relevant conditions so the question works without the reader or figure.");
     if (new Set(item.options.map(o => key(o.explanation))).size !== item.options.length)
       report("Explain the reasoning behind each choice separately.");
-    if (item.options.some(o => /^(?:all|none) of (?:the above|these)$/i.test(key(o.text))))
+    const positional = /^(?:all|none) of (?:the above|these)$|\b(?:both|either|neither|options?|choices?|answers?)\s+\(?[abc]\)?\s+(?:and|or|nor|&)\s+\(?[abc]\)?\b|^(?:only )?\(?[abc]\)?\s+(?:and|or|&)\s+\(?[abc]\)?(?: only)?$/i;
+    if (item.options.some(o => positional.test(key(o.text))))
       report("Replace position-dependent choices with concrete alternatives that survive shuffling.");
   }
   return defects;

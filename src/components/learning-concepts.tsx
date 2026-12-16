@@ -50,9 +50,10 @@ function LinkPicker({ label, options, selected, onAdd, onRemove, onOpen, empty }
 }
 
 export function ConceptsPanel({ onPrepare, data, papers, save, focus, onOpenPaper }: {
-  onPrepare: (options: PracticeSetup) => void; data: LearningData; papers: Paper[]; save: (action: LearningAction) => Promise<boolean>; focus: ConceptFocus | null; onOpenPaper: (id: string) => void;
+  onPrepare: (options: PracticeSetup) => void; data: LearningData; papers: Paper[]; save: (action: LearningAction, original?: Concept) => Promise<boolean>; focus: ConceptFocus | null; onOpenPaper: (id: string) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const original = useRef<Concept | undefined>(undefined);
   const [draft, setDraft] = useState<Concept | null>(null);
   const [isNew, setIsNew] = useState(false);
   const [query, setQuery] = useState("");
@@ -89,13 +90,15 @@ export function ConceptsPanel({ onPrepare, data, papers, save, focus, onOpenPape
   }, [data.concepts, data.cards, paperMap, query, sort]);
 
   const create = () => { if (!confirmLeave()) return; setDraft(blank()); setIsNew(true); setSelectedId(null); setError(""); };
-  const edit = () => { if (selected) { setDraft({ ...selected }); setIsNew(false); setError(""); } };
+  const edit = () => { if (selected) { original.current = selected; setDraft({ ...selected }); setIsNew(false); setError(""); } };
   const commit = async () => {
-    if (!draft) return;
+    if (!draft || saving) return;
+    if (!isNew && JSON.stringify(original.current) !== JSON.stringify(selected))
+      return setError("This concept changed or was deleted elsewhere. Copy your edits before closing this draft.");
     const name = draft.name.trim();
     if (!name) return setError("Give the concept a name.");
     setSaving(true); setError("");
-    const ok = await save({ type: "concept", concept: { ...draft, name, relatedIds: draft.relatedIds.filter(id => id !== draft.id) } });
+    const ok = await save({ type: "concept", concept: { ...draft, name, relatedIds: draft.relatedIds.filter(id => id !== draft.id) } }, isNew ? undefined : original.current);
     setSaving(false);
     if (!ok) return setError("Couldn't save this concept. Your edits are still here; try again.");
     setSelectedId(draft.id); setDraft(null); setIsNew(false);
