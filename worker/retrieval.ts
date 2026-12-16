@@ -8,6 +8,13 @@ function key(text: string) {
   return text.normalize("NFC").trim().replace(/\s+/g, " ").replace(/[?.!]+$/, "");
 }
 
+function dependsOnPosition(text: string) {
+  const relative = /\b(?:all|none|both|either|neither|any|each) of (?:the )?(?:above|below|these)\b|\b(?:the )?(?:above|previous|preceding|following|other) (?:two )?(?:choices|answers|options)\b/i;
+  const named = /\b(?:both|either|neither|options?|choices?|answers?)\s+\(?[abc]\)?\s+(?:and|or|nor|&)\s+\(?[abc]\b/i;
+  const pair = /^(?:only )?\(?[abc]\)?\s+(?:and|or|&)\s+\(?[abc]\)?(?: only| (?:are|is) (?:both |either )?(?:correct|true|false|valid|incorrect))?$/i;
+  return relative.test(text) || named.test(text) || pair.test(text);
+}
+
 export function retrievalDefects(quiz: Item[]): string[] {
   const questions = new Set<string>();
   const defects: string[] = [];
@@ -22,8 +29,7 @@ export function retrievalDefects(quiz: Item[]): string[] {
       report("Restate the relevant conditions so the question works without the reader or figure.");
     if (new Set(item.options.map(o => key(o.explanation))).size !== item.options.length)
       report("Explain the reasoning behind each choice separately.");
-    const positional = /^(?:all|none) of (?:the above|these)$|\b(?:both|either|neither|options?|choices?|answers?)\s+\(?[abc]\)?\s+(?:and|or|nor|&)\s+\(?[abc]\)?\b|^(?:only )?\(?[abc]\)?\s+(?:and|or|&)\s+\(?[abc]\)?(?: only)?$/i;
-    if (item.options.some(o => positional.test(key(o.text))))
+    if (item.options.some(o => dependsOnPosition(key(o.text))))
       report("Replace position-dependent choices with concrete alternatives that survive shuffling.");
   }
   return defects;

@@ -71,14 +71,14 @@ export function ConceptsPanel({ onPrepare, data, papers, save, focus, onOpenPape
     setSelectedId(id); setDraft(null); setIsNew(false); setError("");
   };
   useEffect(() => {
-    if (!focus || focus.nonce === handled.current) return;
+    if (saving || !focus || focus.nonce === handled.current) return;
     handled.current = focus.nonce;
     if (!confirmLeave()) return;
     const creating = "paperId" in focus;
     setSelectedId(creating ? null : focus.id);
     setDraft(creating ? { ...blank(), paperIds: [focus.paperId] } : null);
     setIsNew(creating); setError(""); setQuery("");
-  }, [focus]);
+  }, [focus, saving]);
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -98,10 +98,16 @@ export function ConceptsPanel({ onPrepare, data, papers, save, focus, onOpenPape
     const name = draft.name.trim();
     if (!name) return setError("Give the concept a name.");
     setSaving(true); setError("");
-    const ok = await save({ type: "concept", concept: { ...draft, name, relatedIds: draft.relatedIds.filter(id => id !== draft.id) } }, isNew ? undefined : original.current);
+    const concept = { ...draft, name, relatedIds: draft.relatedIds.filter(id => id !== draft.id) };
+    const ok = await save({ type: "concept", concept }, isNew ? undefined : original.current);
     setSaving(false);
     if (!ok) return setError("Couldn't save this concept. Your edits are still here; try again.");
-    setSelectedId(draft.id); setDraft(null); setIsNew(false);
+    // A user can keep typing while the submitted snapshot is in flight.
+    // Only close the editor if it still holds that exact snapshot.
+    original.current = concept;
+    setSelectedId(draft.id);
+    setIsNew(false);
+    setDraft(current => current === draft ? null : current);
   };
   const remove = async () => {
     if (!selected || !window.confirm(`Delete “${selected.name}”? Its flashcards stay, unlinked from this concept.`)) return;
@@ -115,13 +121,13 @@ export function ConceptsPanel({ onPrepare, data, papers, save, focus, onOpenPape
     <aside className={styles.conceptList}>
       <div className={styles.conceptListHead}>
         <label className={styles.search}><Search size={15} aria-hidden="true" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search concepts" aria-label="Search concepts" /></label>
-        <button className="button small primary" onClick={create}><Plus size={14} /> New</button>
+        <button className="button small primary" disabled={saving} onClick={create}><Plus size={14} /> New</button>
       </div>
       <div className={styles.filters} role="group" aria-label="Sort concepts">
         {([["name", "A–Z"], ["review", "Next review"], ["weak", "Weakest"]] as const).map(([key, label]) => <button key={key} aria-pressed={sort === key} onClick={() => setSort(key)}>{label}</button>)}
       </div>
       <ul>{rows.map(({ concept, next, retention: r, cards }) => <li key={concept.id}>
-        <button className={styles.conceptRow} data-active={concept.id === selectedId || undefined} onClick={() => select(concept.id)}>
+        <button className={styles.conceptRow} disabled={saving} data-active={concept.id === selectedId || undefined} onClick={() => select(concept.id)}>
           <strong>{concept.name}</strong>
           <small>{cards.length ? `${cards.length} card${cards.length === 1 ? "" : "s"} · next ${next ? whenLabel(next).toLowerCase() : "—"}` : "No cards yet"}</small>
           {r !== null && <RetentionPill value={r} />}

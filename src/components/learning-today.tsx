@@ -27,15 +27,21 @@ export function TodayPanel({ onPrepare, active, data, papers, save, onReload, on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const paperMap = useMemo(() => new Map(papers.map(p => [p.id, p])), [papers]);
-  const cardMap = useMemo(() => new Map(data.cards.map(c => [c.id, c])), [data.cards]);
   const due = dueCards(data);
   const queued = run && run.index < run.queue.length ? run.queue[run.index] : undefined;
-  const card = queued ? cardMap.get(queued) : undefined;
+  const card = queued ? due.find(c => c.id === queued) : undefined;
 
   useEffect(() => {
-    // A card removed elsewhere (or by another device) shouldn't strand the session.
-    if (run && queued && !card) setRun({ ...run, index: run.index + 1, revealed: false });
-  }, [run, queued, card]);
+    // Keep the reviewed prefix for the tally. A refresh can remove cards
+    // or schedule them in another tab. Let an in-flight grade advance first.
+    if (!run || busy) return;
+    const dueIds = new Set(dueCards(data).map(c => c.id));
+    const queue = run.queue.filter((id, i) => i < run.index || dueIds.has(id));
+    if (queue.length === run.queue.length) return;
+    const advanced = queue[run.index] !== queued;
+    if (advanced) setError("");
+    setRun(current => current === run ? { ...run, queue, revealed: !advanced && run.revealed } : current);
+  }, [run, busy, data, queued]);
 
   const start = useCallback(() => {
     const queue = dueCards(data).slice(0, SESSION_LIMIT).map(c => c.id);
@@ -49,7 +55,7 @@ export function TodayPanel({ onPrepare, active, data, papers, save, onReload, on
     setBusy(false);
     if (!ok) return setError("Couldn't confirm that grade was saved. Reload before grading it again.");
     setRun(r => {
-      if (!r) return r;
+      if (r !== run) return r;
       // The server schedules a lapse ten minutes out. Re-adding it to
       // this queue immediately would offer a grade before it is due.
       return { ...r, index: r.index + 1, revealed: false, tally: { ...r.tally, [g]: r.tally[g] + 1 } };
@@ -61,7 +67,7 @@ export function TodayPanel({ onPrepare, active, data, papers, save, onReload, on
     const ok = await save({ type: "deleteCard", id: queued });
     setBusy(false);
     if (!ok) return setError("Couldn't delete that card.");
-    setRun(r => r && { ...r, queue: r.queue.filter((id, i) => i < r.index || id !== queued), revealed: false });
+    setRun(r => r === run && r ? { ...r, queue: r.queue.filter((id, i) => i < r.index || id !== queued), revealed: false } : r);
   };
 
   useEffect(() => {
@@ -149,7 +155,7 @@ function ReviewCard({ card, run, busy, error, papers, data, onReveal, onGrade, o
   const done = run.index, total = run.queue.length;
   return <div className={styles.reviewWrap}>
     <div className={styles.reviewTop}>
-      <button className="text-button" onClick={onLeave}>End session</button>
+      <button className="text-button" disabled={busy} onClick={onLeave}>End session</button>
       <div className={styles.progress} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Session progress"><span style={{ width: `${(done / total) * 100}%` }} /></div>
       <span className={styles.hint}>{done + 1} / {total}</span>
     </div>

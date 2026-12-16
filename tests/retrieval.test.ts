@@ -21,8 +21,13 @@ test("flag duplicate, trivia, context-dependent, and shuffle-dependent quiz draf
 });
 
 test("combinations of option letters cannot depend on their original positions", () => {
-  for (const text of ["Both A and B", "B and C only", "Neither A nor C", "Options A and B."]) {
+  for (const text of ["Both A and B", "B and C only", "Neither A nor C", "Options A and B.", "Both of the above", "A and B are both correct", "Neither of the above.", "A and C are true", "The other two options"]) {
     const options = [...item.options.slice(0, 2), { text, explanation: "A separate choice." }];
     assert.match(retrievalDefects([{...item,options}])[0], /position-dependent/);
   }
+});
+
+test("distinguish technical variables from references to answer positions", () => {
+  const options = [{text:"A and B are independent estimates.", explanation:"These estimates use separate samples."}, ...item.options.slice(1)];
+  assert.deepEqual(retrievalDefects([{...item,options}]), []);
 });
