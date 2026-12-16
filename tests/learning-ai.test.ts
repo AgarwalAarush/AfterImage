@@ -546,3 +546,12 @@ test("client reconciles a lost POST by request ID and only replays after a delib
   assert.ok("conversationId" in await submitTutor(input, true));
   assert.deepEqual(calls, ["GET", "POST"]);
 });
+
+test("a recall follow-up focuses on the new gap and only asks for cards on request", async () => {
+  const context: LearningContext = {kind: learningAiCapability, mode:"recall", input:"Why does subtracting the group mean help?",
+    generateCards:false, papers:await learningEvidence([first]), history:[{input:"My explanation",answer:"Consider the baseline."}], earlierQuestions:[]};
+  const plain = assistantPrompt(context);
+  assert.match(plain.instructions, /latest follow-up directly/);
+  assert.doesNotMatch(plain.instructions, /3–7 distinct objects/);
+  assert.match(assistantPrompt({...context,generateCards:true}).instructions, /3–7 distinct objects/);
+});

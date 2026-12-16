@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { retrievalDefects } from "../worker/retrieval";
+
+const item = {
+  id: "baseline", question: "If all rewards are identical, what happens to centered rewards?",
+  options: ["-1", "0", "+1"].map(text => ({text, explanation: `Reasoning for choice ${text}.`})),
+};
+
+test("allow standalone counterfactuals and keep mathematical alternatives distinct", () => {
+  assert.deepEqual(retrievalDefects([item]), []);
+});
+
+test("flag duplicate, trivia, context-dependent, and shuffle-dependent quiz drafts", () => {
+  for (const question of ["What does GRPO stand for?", "In the figure above, which model wins?", "According to Table 3, which ablation loses?"])
+    assert.match(retrievalDefects([{ ...item, question }])[0], /Quiz baseline:/);
+  assert.match(retrievalDefects([item, {...item, id:"other", question:item.question.toUpperCase()}])[0], /Quiz other: Replace the repeated/);
+  const options = item.options.map(o => ({...o, explanation:"Identical reasoning for all choices."}));
+  options[0].text = "None of the above.";
+  assert.equal(retrievalDefects([{...item, options}]).length, 2);
+});

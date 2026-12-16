@@ -42,6 +42,7 @@ export function RecallView({ paper, data, save, refresh, saveSession, resume, on
   const [view, setView] = useState<"write" | "review">("write");
   const [answers, setAnswers] = useState(() => readDraft(paper.id));
   const [step, setStep] = useState(0);
+  const [moreCards, setMoreCards] = useState(false);
   const [reply, setReply] = useState("");
   const [depthBusy, setDepthBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -75,7 +76,8 @@ export function RecallView({ paper, data, save, refresh, saveSession, resume, on
     conversation.send(text, { generateCards: depth !== "reference" });
   };
   const again = () => { conversation.begin(null); setAnswers(RECALL_PROMPTS.map(() => "")); writeDraft(paper.id, RECALL_PROMPTS.map(() => "")); setStep(0); setView("write"); setFinished(false); };
-  const sendReply = () => { if (reply.trim()) { conversation.send(reply); setReply(""); } };
+  const canSuggest = depth !== "reference" && conversation.proposals.length === 0;
+  const sendReply = () => { if (reply.trim()) { conversation.send(reply, {generateCards: moreCards && canSuggest}); setReply(""); setMoreCards(false); } };
   const paperMap = useMemo(() => new Map([[paper.id, paper]]), [paper]);
   const busy = conversation.saving || Boolean(run && (run.phase !== "failed" || run.retry === "same"));
 
@@ -105,7 +107,11 @@ export function RecallView({ paper, data, save, refresh, saveSession, resume, on
     {finished || session.completedAt ? <div className={styles.notice} data-kind="done"><p><CheckCircle2 size={15} /> Finished. It&apos;s saved in History.</p>
         <span className={styles.rowActions}><button className="button small" onClick={again}><RotateCcw size={13} /> Explain again</button><button className="button small primary" onClick={onBack}>Back to papers</button></span></div>
       : session.turns.length > 0 || run ? <>
-        <Composer value={reply} onChange={setReply} onSend={sendReply} busy={busy} chips={FOLLOW_UPS} label="Follow up" placeholder="Push back, ask why, or ask for a re-quiz on a weak spot." />
+        {canSuggest && <label className={styles.hint}>
+          <input type="checkbox" checked={moreCards} disabled={busy} onChange={e => setMoreCards(e.target.checked)} />
+          Suggest flashcards from this follow-up
+        </label>}
+        <Composer value={reply} onChange={setReply} onSend={sendReply} busy={busy || depthBusy} chips={FOLLOW_UPS} label="Follow up" placeholder="Push back, ask why, or ask for a re-quiz on a weak spot." />
         <div className={styles.rowActions}>
           <button className="button" disabled={!session.turns.length || busy} onClick={async () => setFinished(await conversation.complete())}><CheckCircle2 size={14} /> Finish</button>
           <button className="text-button" onClick={again} disabled={busy}><RotateCcw size={13} /> Start over</button>

@@ -1,0 +1,29 @@
+// Applied to new study drafts only. Previously published guides remain readable.
+export const retrievalGuidance = `Each quiz item must work as a standalone retrieval exercise days later with its options but without the figure or notecard. Name the method and relevant assumptions in the question. Prefer predicting a changed condition, diagnosing a failure, or comparing plausible alternatives over recalling names and acronyms. Each incorrect option should represent a specific plausible misunderstanding. Explain exactly where that reasoning breaks. Use only inferences supported by the cited evidence and label hypothetical conditions as such.`;
+
+type Item = { id: string; question: string; options: { text: string; explanation: string }[] };
+
+function key(text: string) {
+  // Preserve mathematical symbols and signs when comparing alternatives.
+  return text.normalize("NFC").trim().replace(/\s+/g, " ").replace(/[?.!]+$/, "");
+}
+
+export function retrievalDefects(quiz: Item[]): string[] {
+  const questions = new Set<string>();
+  const defects: string[] = [];
+  for (const item of quiz) {
+    const stem = key(item.question);
+    const report = (issue: string) => defects.push(`Quiz ${item.id}: ${issue}`);
+    if (questions.has(stem.toLowerCase())) report("Replace the repeated question with a different reasoning task.");
+    questions.add(stem.toLowerCase());
+    if (/^(?:what does .{1,80} stand for|what is the (?:acronym|full (?:form|name)) (?:of|for) .{1,80})$/i.test(stem))
+      report("Replace acronym recall with a mechanism or failure case.");
+    if (/\b(?:in|from|see|using|shown in|according to) (?:the )?(?:(?:above|following|accompanying) )?(?:figure|diagram|chart|notecard|table)(?:\s+(?:above|below|\d+))?\b/i.test(stem))
+      report("Restate the relevant conditions so the question works without the reader or figure.");
+    if (new Set(item.options.map(o => key(o.explanation))).size !== item.options.length)
+      report("Explain the reasoning behind each choice separately.");
+    if (item.options.some(o => /^(?:all|none) of (?:the above|these)$/i.test(key(o.text))))
+      report("Replace position-dependent choices with concrete alternatives that survive shuffling.");
+  }
+  return defects;
+}

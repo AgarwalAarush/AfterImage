@@ -1,5 +1,7 @@
 # AfterImage
 
+Recall follow-ups can generate new evidence-backed cards on request. New quizzes get a standalone retrieval check and targeted repair before visual review.
+
 [Research practice](docs/research-practice.md) connects paper recall, source-grounded tutor feedback, linked concepts, adaptive card review, interviews and synthesis. Open Practice from For you or Library, or start recall at the end of a paper. History can resume a pending request after navigation. Concept links and recent difficult reviews guide paper selection. The feature needs coordinated bridge, web and worker releases. The release guide covers packaging, upgrading an existing wake listener and checking a restored practice database.
 
 Original-paper loading uses a quiet dotted orb and faint page outline, keeping the view switch available until the PDF is ready. Reduced motion uses a still orb. See [PDF loading presentation](docs/pdf-loading-presentation-2026-10-06.md) for owner verification, the exact-source release record and deployment status.

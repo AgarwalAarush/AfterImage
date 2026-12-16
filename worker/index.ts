@@ -1,3 +1,4 @@
+import { retrievalDefects, retrievalGuidance } from "./retrieval";
 import { recommend as discoverRecommendations } from "./recommendations";
 import { discoverInterests } from "./interest-discovery";
 import { retryModelCapacity } from "./model-retry";
@@ -290,7 +291,6 @@ async function generate(
   }
   throw new Error("Generation did not complete");
 }
-const retrievalGuidance = `Each quiz item must work as a standalone retrieval exercise days later with its options but without the figure or notecard. Name the method and relevant assumptions in the question. Prefer predicting a changed condition, diagnosing a failure, or comparing plausible alternatives over recalling names and acronyms. Each incorrect option should represent a specific plausible misunderstanding. Explain exactly where that reasoning breaks. Use only inferences supported by the cited evidence and label hypothetical conditions as such.`;
 async function generateStudy(paper: Paper, dir: string, progress: (stage: WorkerStage, attempt?: number) => Promise<void> = async () => {}, startingPack?:unknown) {
   await progress("study-sources");
   const extracted=await researchSources(paper);
@@ -298,14 +298,25 @@ async function generateStudy(paper: Paper, dir: string, progress: (stage: Worker
   if(!sources.some(s=>s.excerpt))throw new Error("Source text is missing. Regenerate the notecard first.");
   const data=JSON.stringify({paper:{id:paper.id,title:paper.title},sources,recall:paper.recall,openingDiagram:paper.scene});
   let repair="", previousDraft="";
+  let quizRepair: z.infer<typeof studySchema> | undefined;
   for(let attempt=0;attempt<3;attempt++){
     await progress(attempt ? "study-repairing" : "study-drafting", attempt + 1);
-    const draft=attempt===0&&startingPack?studySchema.parse(startingPack):await codex(studyPrompt+"\n"+retrievalGuidance+"\nSOURCE DATA:\n"+data+"\nPREVIOUS DRAFT (retain correct material while repairing):\n"+previousDraft+"\nREPAIR NOTES:\n"+repair,studySchema,dir,`study-${attempt}`);
+    const draft=quizRepair ? { ...quizRepair, ...await codex(
+      "Repair only the quiz. Keep good items. Cite the supplied source IDs.\n" + retrievalGuidance + "\nSOURCE DATA:\n" + data +
+      "\nQUIZ:\n" + JSON.stringify(quizRepair.quiz) + "\nREPAIR NOTES:\n" + repair,
+      studySchema.pick({quiz:true}), dir, `quiz-repair-${attempt}`,
+    ) } : attempt===0&&startingPack?studySchema.parse(startingPack):await codex(studyPrompt+"\n"+retrievalGuidance+"\nSOURCE DATA:\n"+data+"\nPREVIOUS DRAFT (retain correct material while repairing):\n"+previousDraft+"\nREPAIR NOTES:\n"+repair,studySchema,dir,`study-${attempt}`);
     if(attempt===0&&startingPack)await writeFile(path.join(dir,"study-0.json"),JSON.stringify(draft));
     const pack=arrangeQuiz(draft);
     previousDraft=JSON.stringify(pack);
     try{
+      quizRepair = undefined;
       validateStudy(pack,sources);
+      const issues = retrievalDefects(pack.quiz);
+      if (issues.length) {
+        quizRepair = draft;
+        throw new Error(issues.join("\n"));
+      }
       await progress("study-rendering", attempt + 1);
       const images:string[]=[];
       for(const [i,f] of pack.figures.entries())for(const mobile of [false,true])for(let state=0;state<(f.kind==="network"?f.states.length:1);state++){
