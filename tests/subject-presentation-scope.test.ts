@@ -70,6 +70,18 @@ test("real reader, diagram, theme and global CSS changes fail legacy core equiva
     assert.equal(result.legacyCore.equivalent,false,file);assert.notEqual(result.coreDigest,original.coreDigest,file);
   }
 });
+test("Practice is bound to workspace navigation without altering the reviewed reader",()=>{
+  const file="src/components/workspace-frame.tsx",text=String(currentSources[file]);
+  const previous=execFileSync("git",["show",`85f8d0b6d1ebff9efa4c9a2e3d6d8d7319a07130:${file}`],{encoding:"utf8"});
+  assert.match(text,/href:"\/library".*\n\s+\{href:"\/practice", label:"Practice", Icon:Layers\},\n\s+\{href:"\/subjects"/);
+  const before=evaluateSubjectPresentationScope({...currentSources,[file]:previous},fonts);
+  const after=evaluateSubjectPresentationScope(currentSources,fonts);
+  assert.equal(after.coreDigest,before.coreDigest);
+  assert.notEqual(after.integrationDigest,before.integrationDigest);
+  for(const modified of [text.replace('href:"/practice"','href:"/other"'),text.replace("overflowY:", "overflowX:"),text.replace("Files, Layers,", "Files,"),text.replace("<main>",'<main hidden>')]){
+    assert.notEqual(evaluateSubjectPresentationScope({...currentSources,[file]:modified},fonts).coreDigest,before.coreDigest);
+  }
+});
 test("frame geometry and imports are both bound even when one remains unchanged",()=>{
   const file="src/components/workspace-frame.tsx",text=String(sources[file]);
   for(const changed of [text.replace('className="app-shell"','className="changed-shell"'),text.replace('from "./app-mark"','from "./different-mark"'),text+"\nvoid 0;\n"]) {

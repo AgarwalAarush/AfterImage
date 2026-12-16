@@ -63,6 +63,24 @@ function baselineCoreBytes(file:string,text:string,sources:SubjectPresentationSo
   if(text.split(relocated).length!==2)return text;
   return text.replace(relocated,'import { useApp } from "./app";');
 }
+// The fixed sidebar is workspace UI. Reconstruct its historical frame for the
+// reader check only. Pin every other byte, including the main content wrapper,
+// and include the real, unmodified frame in the integration digest below.
+const frameFile = "src/components/workspace-frame.tsx";
+function readerFrame(text:string) {
+  const edits = [
+    ["Compass, Files, Layers, PanelLeftClose", "Compass, Files, PanelLeftClose"],
+    ['className="site-sidebar" style={{overflowY:"auto",scrollbarWidth:"none"}}', 'className="site-sidebar"'],
+    ['            {href:"/practice", label:"Practice", Icon:Layers},\n            {href:"/subjects"', '            {href:"/subjects"'],
+  ];
+  let previous=text;
+  for (const [current,original] of edits) {
+    if (previous.split(current).length!==2) return text;
+    previous=previous.replace(current,original);
+  }
+  const baselineFrame = baseline.extractions.find(item=>item.targetFile===frameFile);
+  return baselineFrame && hash(previous)===baselineFrame.targetFileDigest ? previous : text;
+}
 /**
  * Mechanical equality evidence only. This function does not accept publication,
  * change a legacy report, or grant the required independent workspace review.
@@ -83,17 +101,18 @@ export function evaluateSubjectPresentationScope(sources:SubjectPresentationSour
     if(subjectLibraryRendererFiles.includes(file))continue;
     if(hash(baselineCoreBytes(file,source(sources,file),sources))!==expected)failures.push(`core-changed:${file}`);
   }
+  const readerSources = {...sources,[frameFile]:readerFrame(source(sources,frameFile))};
   for(const witness of baseline.extractions) {
     if(!baseline.legacySourceManifest.some(([file,digest])=>file===witness.legacyFile&&digest===witness.legacyFileDigest))
       failures.push(`unbound-extraction:${witness.targetFile}`);
-    const text=source(sources,witness.targetFile),fragment=extraction(text,witness.startAnchor,witness.endAnchor);
+    const text=source(readerSources,witness.targetFile),fragment=extraction(text,witness.startAnchor,witness.endAnchor);
     if(fragment===null||hash(fragment)!==witness.fragmentDigest)failures.push(`extraction-changed:${witness.targetFile}`);
     // Pin imports, wrapper and prop contract too: unchanged inner JSX alone cannot
     // rule out a new hook, wrapper, substituted component or surrounding side effect.
     if(hash(text)!==witness.targetFileDigest)failures.push(`extraction-wrapper-changed:${witness.targetFile}`);
   }
-  const coreDigest=hash(JSON.stringify({version:subjectPresentationScopeVersion,files:manifest(sources,subjectCorePresentationFiles),fonts:sortManifest(fontManifest)}));
-  const integrationFiles=[...new Set([...subjectIntegrationPresentationFiles,...coveredIntegrationFiles])].sort();
+  const coreDigest=hash(JSON.stringify({version:subjectPresentationScopeVersion,files:manifest(readerSources,subjectCorePresentationFiles),fonts:sortManifest(fontManifest)}));
+  const integrationFiles=[...new Set([frameFile,...subjectIntegrationPresentationFiles,...coveredIntegrationFiles])].sort();
   const integrationDigest=hash(JSON.stringify({version:subjectPresentationScopeVersion,files:manifest(sources,integrationFiles)}));
   return {version:subjectPresentationScopeVersion,coreDigest,integrationDigest,legacyCore:{
     equivalent:failures.length===0,legacyPresentationDigest:baseline.legacyPresentationDigest,reconstructedLegacyDigest,failures,

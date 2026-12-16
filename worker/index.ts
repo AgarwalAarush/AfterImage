@@ -1,4 +1,4 @@
-import { retrievalDefects, retrievalGuidance } from "./retrieval";
+import { repairRetrieval, retrievalDefects, retrievalGuidance } from "./retrieval";
 import { recommend as discoverRecommendations } from "./recommendations";
 import { discoverInterests } from "./interest-discovery";
 import { retryModelCapacity } from "./model-retry";
@@ -301,11 +301,9 @@ async function generateStudy(paper: Paper, dir: string, progress: (stage: Worker
   let quizRepair: z.infer<typeof studySchema> | undefined;
   for(let attempt=0;attempt<3;attempt++){
     await progress(attempt ? "study-repairing" : "study-drafting", attempt + 1);
-    const draft=quizRepair ? { ...quizRepair, ...await codex(
-      "Repair only the quiz. Keep good items. Cite the supplied source IDs.\n" + retrievalGuidance + "\nSOURCE DATA:\n" + data +
-      "\nQUIZ:\n" + JSON.stringify(quizRepair.quiz) + "\nREPAIR NOTES:\n" + repair,
-      studySchema.pick({quiz:true}), dir, `quiz-repair-${attempt}`,
-    ) } : attempt===0&&startingPack?studySchema.parse(startingPack):await codex(studyPrompt+"\n"+retrievalGuidance+"\nSOURCE DATA:\n"+data+"\nPREVIOUS DRAFT (retain correct material while repairing):\n"+previousDraft+"\nREPAIR NOTES:\n"+repair,studySchema,dir,`study-${attempt}`);
+    const draft=quizRepair ? await repairRetrieval(quizRepair, data, sources,
+      (prompt, schema) => codex(prompt, schema, dir, `quiz-repair-${attempt}`),
+    ) : attempt===0&&startingPack?studySchema.parse(startingPack):await codex(studyPrompt+"\n"+retrievalGuidance+"\nSOURCE DATA:\n"+data+"\nPREVIOUS DRAFT (retain correct material while repairing):\n"+previousDraft+"\nREPAIR NOTES:\n"+repair,studySchema,dir,`study-${attempt}`);
     if(attempt===0&&startingPack)await writeFile(path.join(dir,"study-0.json"),JSON.stringify(draft));
     const pack=arrangeQuiz(draft);
     previousDraft=JSON.stringify(pack);

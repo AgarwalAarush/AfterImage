@@ -1,6 +1,6 @@
 # Research practice
 
-Open **Practice** from For you or Library, or use **Start recall** below a paper’s study guide. Existing arXiv import, reading kits, PDF and paper chat still provide the reading step. No paper is automatically enrolled in a deck.
+Open **Practice** in the main sidebar directly below **Library**. The collapsed toolbar uses a stacked-card icon with a Practice label on hover. For you and Library retain their due counts, and **Start recall** below a paper’s study guide opens that paper directly. Existing arXiv import, reading kits, PDF and paper chat still provide the reading step. No paper is automatically enrolled in a deck.
 
 ## Routine
 
@@ -24,7 +24,7 @@ Use Space to start and reveal cards and 1 through 4 to grade them. Keyboard shor
 
 After accepting or dismissing pending suggestions, select **Suggest flashcards from this follow-up** on an Understand or Master paper. The tutor answers the latest question directly and can draft another set from saved evidence. Leave it unchecked for ordinary conversation. Existing cards and suggestions are deduplicated on the bridge.
 
-New study drafts check for repeated questions and explanations, acronym expansion, figure-dependent questions and position-dependent options before rendering. A failed retrieval check asks for a quiz-only patch within the existing attempt budget, then validates the entire guide again. The existing figures are kept. On MacServer, run `scripts/stage-retrieval-v22.py` against a fresh, credential-free copy of generation v22 before testing and activating it. That release has checkpoint and figure-recovery code beyond the repository worker. Never overwrite it with a bare checkout.
+New study drafts check for repeated questions and explanations, acronym expansion, figure-dependent questions and position-dependent options before rendering. A failed retrieval check requests only the flagged questions within the existing attempt budget. The worker recomputes failures from the original draft before asking the model, which also handles stale checkpoints. A strict schema limits replacements to those slots. Code preserves question IDs, order, other questions and figures. The entire guide is validated and reviewed again. A malformed replacement or conflict with a retained question fails closed. The wording check recognizes qualified judgments like “can be considered correct” and keeps technical compounds like “right-skewed” intact. On MacServer, run `scripts/stage-retrieval-v22.py` against a fresh, credential-free copy of generation v22 before testing and activating it. That release has checkpoint and figure-recovery code beyond the repository worker. Never overwrite it with a bare checkout.
 
 ## Scheduling
 

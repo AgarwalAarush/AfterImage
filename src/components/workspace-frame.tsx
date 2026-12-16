@@ -1,7 +1,7 @@
 "use client";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Bookmark, BookOpen, Compass, Files, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
+import { Bookmark, BookOpen, Compass, Files, Layers, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import type { AppState } from "@/lib/types";
 import { Mark } from "./app-mark";
 import { LibraryContent } from "./library-content";
@@ -22,7 +22,7 @@ type WorkspaceFrameProps = {
 export function WorkspaceFrame({ navigationExpanded, toggleNavigation, pathname, setPaletteOpen, state, error, refresh, children }: WorkspaceFrameProps) {
   return (
       <div className="app-shell" data-navigation-expanded={navigationExpanded}>
-      <aside className="site-sidebar" aria-label="Workspace navigation">
+      <aside className="site-sidebar" style={{overflowY:"auto",scrollbarWidth:"none"}} aria-label="Workspace navigation">
         <div className="sidebar-brand">
           <button className="sidebar-toggle" onClick={toggleNavigation} aria-label={navigationExpanded ? "Collapse navigation" : "Expand navigation"} aria-expanded={navigationExpanded} aria-controls="workspace-navigation" title={navigationExpanded ? "Collapse navigation" : "Expand navigation"}>
             <span className="sidebar-mark"><Mark /></span>
@@ -34,6 +34,7 @@ export function WorkspaceFrame({ navigationExpanded, toggleNavigation, pathname,
           {[
             {href:"/", label:"For you", Icon:Compass},
             {href:"/library", label:"Library", Icon:Bookmark},
+            {href:"/practice", label:"Practice", Icon:Layers},
             {href:"/subjects", label:"Subjects", Icon:BookOpen},
             {href:"/documents", label:"Documents", Icon:Files},
           ].map(({href,label,Icon}) => {

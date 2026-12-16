@@ -4,7 +4,14 @@ Updated December 15, 2026. Start here before older hosting and outage records.
 
 ## Production review policy
 
-On December 15 the owner moved routine shared-workspace review to immediately after promotion. Dia remains available for occasional audits. This supersedes older workspace review timing throughout the release notes. Record the deployed commit and deployment ID. Start a separate reviewer for that revision as soon as the alias moves. Check authenticated reading and Practice, source and article navigation, layout, keyboard actions, and error paths. Exercise mutations only with isolated fixtures on MacServer. Report findings with reproduction steps, fix regressions promptly, and verify the fix. Keep the previous deployment available for rollback.
+On December 15 the owner moved routine shared-workspace review to immediately after promotion. Dia remains available for occasional audits. This supersedes older workspace review timing throughout the release notes. Record the deployed commit and deployment ID. As soon as the release is live, launch four independent agents in parallel for a short pass on the shipped revision and the flows it touches. For a worker-only release use the same checks on the output and its consumer. Give each reviewer the diff, the release identity and fresh verification evidence. Keep their work read-only.
+
+- **UI** checks the rendered surface in both themes and both sidebar states. Look for clipping, focus visibility, icon alignment and active selection.
+- **UX** starts from the main toolbar, follows the actual entry and return paths and checks keyboard access and recovery. A successful direct URL alone is insufficient.
+- **Optimization** checks new requests, duplicate reads, bundle impact, model calls and avoidable repeated work.
+- **Bugs** checks state, route boundaries, nearby flows, error handling and regressions against the previous release.
+
+Each reviewer should report concrete issues and test gaps briefly. Exercise mutations only with isolated fixtures on MacServer. Report findings with reproduction steps, fix regressions promptly, and verify the fix. Keep the previous deployment available for rollback.
 
 The build still audits every route, feature boundary, renderer, source, formula, parent, beat, transition, geometry and font. For the unchanged PDF reader, the audit pins the actual shipped record and compares the core and helper bytes. A different integration digest invalidates the historical workspace receipt without discarding unchanged diagram approvals. No workspace receipt can approve a reader change.
 

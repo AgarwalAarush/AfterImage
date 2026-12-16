@@ -18,18 +18,16 @@ def edit(before, after):
         raise SystemExit("Unexpected generation worker source.")
     text = text.replace(before, after)
 
-text = 'import { retrievalDefects, retrievalGuidance } from "./retrieval";\n' + text
+text = 'import { repairRetrieval, retrievalDefects, retrievalGuidance } from "./retrieval";\n' + text
 edit('    else if(targets&&previousPack){',r'''    else if(previousPack && repair.startsWith("Quiz retrieval:")){
-      const patch=await codex("Repair only the quiz. Keep good items and cite the supplied source IDs.\\n"+retrievalGuidance+
-        "\\nSOURCE DATA:\\n"+data+"\\nQUIZ:\\n"+JSON.stringify(previousPack.quiz)+"\\nREPAIR NOTES:\\n"+repair,
-        studySchema.pick({quiz:true}),dir,`quiz-repair-${attempt}`);
-      draft={...previousPack,quiz:patch.quiz};
+      draft=await repairRetrieval(previousPack,data,sources,
+        (prompt,schema)=>codex(prompt,schema,dir,`quiz-repair-${attempt}`));
     }
     else if(targets&&previousPack){''')
-edit('studyPrompt+context',r'studyPrompt+"\\n"+retrievalGuidance+context')
+edit('studyPrompt+context',r'studyPrompt+"\n"+retrievalGuidance+context')
 edit('      validateStudy(pack,sources);',r'''      validateStudy(pack,sources);
       const issues=retrievalDefects(pack.quiz);
-      if(issues.length)throw new Error("Quiz retrieval: "+issues.join("\\n"));''')
+      if(issues.length)throw new Error("Quiz retrieval: "+issues.join("\n"));''')
 edit('Verify the correct quiz answer AND', '${retrievalGuidance} Verify the correct quiz answer AND')
 for relative in ("worker/retrieval.ts", "tests/retrieval.test.ts"):
     shutil.copyfile(root / relative, stage / relative)
