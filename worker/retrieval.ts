@@ -10,11 +10,17 @@ function key(text: string) {
 
 function dependsOnPosition(text: string) {
   const relative = /\b(?:all|none|both|either|neither|any|each) of (?:the )?(?:above|below)\b|\b(?:the )?(?:above|previous|preceding|following|other) (?:two )?(?:choices|answers|options)\b/i;
-  // "These" can also introduce a technical noun, as in "both of these variances".
-  const these = /\b(?:all|none|both|either|neither|any|each) of these(?:$|[.,:;!?]| (?:choices|answers|options|are|is)\b)/i;
+  // A bare "these" refers back to the choices. If it introduces a noun
+  // phrase, distinguish "these two options" from "these two variances".
+  const references = text.split(/\b(?:all|none|both|either|neither|any|each) of these\b\s*/i);
+  for (const rest of references.slice(1)) {
+    const answerGroup = /^(?:(?:two|three|2|3|other|remaining|previous|preceding|following|listed|given|possible|proposed|available|above|below|multiple-choice|answer) )*(?:choices|answers|options|alternatives|statements|responses)\b/i;
+    const predicate = /^(?:are|is|were|was|would|could|can|will|must|might|should|apply|applies|hold|holds)\b/i;
+    if (!rest || /^[.,:;!?]/.test(rest) || answerGroup.test(rest) || predicate.test(rest)) return true;
+  }
   const named = /\b(?:both|either|neither|options?|choices?|answers?)\s+\(?[abc]\)?\s+(?:and|or|nor|&)\s+\(?[abc]\b/i;
   const pair = /^(?:only )?\(?[abc]\)?\s+(?:and|or|&)\s+\(?[abc]\)?(?: only| (?:are|is) (?:both |either )?(?:correct|true|false|valid|incorrect))?$/i;
-  return relative.test(text) || these.test(text) || named.test(text) || pair.test(text);
+  return relative.test(text) || named.test(text) || pair.test(text);
 }
 
 export function retrievalDefects(quiz: Item[]): string[] {

@@ -36,8 +36,15 @@ test("distinguish references to these options from technical noun phrases", () =
   const check = (text: string) => retrievalDefects([{
     ...item, options: [...item.options.slice(0, 2), { text, explanation: "A separate choice." }],
   }]);
-  for (const text of ["Both of these variances halve.", "Each of these two gradients vanishes.", "None of these estimates is unbiased."])
-    assert.deepEqual(check(text), [], text);
-  for (const text of ["Both of these.", "All of these", "None of these options", "Either of these is true.", "Both of these are correct."])
-    assert.match(check(text)[0], /position-dependent/, text);
+  for (const text of [
+    "Both of these variances halve.", "Each of these two gradients vanishes.",
+    "None of these estimates is unbiased.", "Both of these two models produce answers.",
+    "Both of these answer distributions shift.", "Both of these proposed estimators are consistent.",
+  ]) assert.deepEqual(check(text), [], text);
+  for (const text of [
+    "Both of these.", "All of these", "None of these options", "Either of these is true.",
+    "Both of these are correct.", "Both of these two options are correct.",
+    "None of these answer choices is correct.", "All of these three possible answers.",
+    "Neither of these would apply.", "Each of these listed choices is valid.",
+  ]) assert.match(check(text)[0], /position-dependent/, text);
 });
