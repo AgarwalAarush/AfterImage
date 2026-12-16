@@ -9,10 +9,12 @@ function key(text: string) {
 }
 
 function dependsOnPosition(text: string) {
-  const relative = /\b(?:all|none|both|either|neither|any|each) of (?:the )?(?:above|below|these)\b|\b(?:the )?(?:above|previous|preceding|following|other) (?:two )?(?:choices|answers|options)\b/i;
+  const relative = /\b(?:all|none|both|either|neither|any|each) of (?:the )?(?:above|below)\b|\b(?:the )?(?:above|previous|preceding|following|other) (?:two )?(?:choices|answers|options)\b/i;
+  // "These" can also introduce a technical noun, as in "both of these variances".
+  const these = /\b(?:all|none|both|either|neither|any|each) of these(?:$|[.,:;!?]| (?:choices|answers|options|are|is)\b)/i;
   const named = /\b(?:both|either|neither|options?|choices?|answers?)\s+\(?[abc]\)?\s+(?:and|or|nor|&)\s+\(?[abc]\b/i;
   const pair = /^(?:only )?\(?[abc]\)?\s+(?:and|or|&)\s+\(?[abc]\)?(?: only| (?:are|is) (?:both |either )?(?:correct|true|false|valid|incorrect))?$/i;
-  return relative.test(text) || named.test(text) || pair.test(text);
+  return relative.test(text) || these.test(text) || named.test(text) || pair.test(text);
 }
 
 export function retrievalDefects(quiz: Item[]): string[] {

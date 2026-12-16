@@ -31,3 +31,13 @@ test("distinguish technical variables from references to answer positions", () =
   const options = [{text:"A and B are independent estimates.", explanation:"These estimates use separate samples."}, ...item.options.slice(1)];
   assert.deepEqual(retrievalDefects([{...item,options}]), []);
 });
+
+test("distinguish references to these options from technical noun phrases", () => {
+  const check = (text: string) => retrievalDefects([{
+    ...item, options: [...item.options.slice(0, 2), { text, explanation: "A separate choice." }],
+  }]);
+  for (const text of ["Both of these variances halve.", "Each of these two gradients vanishes.", "None of these estimates is unbiased."])
+    assert.deepEqual(check(text), [], text);
+  for (const text of ["Both of these.", "All of these", "None of these options", "Either of these is true.", "Both of these are correct."])
+    assert.match(check(text)[0], /position-dependent/, text);
+});
