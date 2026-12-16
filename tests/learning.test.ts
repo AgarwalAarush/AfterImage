@@ -94,10 +94,11 @@ test("bad sources, duplicate questions and dangling links roll back the entire b
 });
 
 test("history uses bounded pages with a stable revision, and partial updates cannot replace a different revision", () => {
-  const {sql, store, save} = fixture();
+  const {sql, store} = fixture();
   for (let n = 0; n < 2; n++) {
-    save({type: "session", session: {id: randomUUID(), mode: "interview", paperIds: [paperId], updatedAt: new Date(start).toISOString(),
-      turns: Array.from({length: 23}, () => ({input: "My attempt", answer: "a".repeat(24000)}))}});
+    const session = {id: randomUUID(), mode: "interview", paperIds: [paperId], updatedAt: new Date(start).toISOString(),
+      turns: Array.from({length: 23}, () => ({input: "My attempt", answer: "a".repeat(24000)}))};
+    sql.prepare("INSERT INTO practice_items VALUES ('session',?,?)").run(session.id, JSON.stringify(session));
   }
   const first = store.execute({op: "page"}) as PracticePage;
   assert.ok(first.cursor);
@@ -106,7 +107,9 @@ test("history uses bounded pages with a stable revision, and partial updates can
   const last = store.execute(op) as PracticePage;
   assert.equal(last.cursor, undefined);
   assert.equal(mergePractice(mergePractice(emptyLearning(), first), last).sessions.length, 2);
-  save({type: "deleteSession", id: first.items[0].kind === "session" ? first.items[0].value.id : ""});
+  const session = first.items[0];
+  assert.equal(session.kind, "session");
+  assert.ok("items" in store.execute({op: "save", revision: first.revision, action: {type: "deleteSession", id: session.value.id}}));
   assert.ok("error" in store.execute(op));
   sql.close();
 });
@@ -133,25 +136,6 @@ test("missed quiz choices become reusable cards only on request, with correction
   assert.match(saved.answer, /number available/);
   assert.equal(Date.parse(saved.dueAt), start + day);
   assert.deepEqual(store.execute(misses, start + day), {revision: 1, items: []});
-  sql.close();
-});
-
-test("a pending conversation survives navigation and its reply and proposed cards can be reopened without a second request", async () => {
-  const {awaitingTutor, withTutorReply} = await import("../src/lib/learning");
-  const {store, sql, save} = fixture();
-  const session = awaitingTutor({id: randomUUID(), paperIds:[paperId], mode:"recall", turns:[], updatedAt:new Date(start).toISOString()},
-    randomUUID(), randomUUID(), "What I remember", true, "Computational cost");
-  save({type:"session",session});
-  const read = () => mergePractice(emptyLearning(), store.execute({op:"page"}) as PracticePage).sessions[0];
-  const restored = read();
-  assert.deepEqual(restored.pending, session.pending);
-  assert.equal(restored.conversationId, session.conversationId);
-  const done = withTutorReply(restored, restored.pending!.input, "Check the active experts.", [card], start+30_000);
-  save({type:"session",session:done},start+30_000);
-  assert.equal(read().pending, undefined);
-  assert.equal(read().turns.length, 1);
-  assert.deepEqual(read().suggestions,[card]);
-  assert.equal(read().focus,"Computational cost");
   sql.close();
 });
 

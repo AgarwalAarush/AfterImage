@@ -1,4 +1,5 @@
 "use client";
+import { pickLimit, practiceSelection, type PracticeSetup } from "@/lib/practice-selection";
 import { PracticeSources } from "./practice-sources";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Check, CheckCircle2, Clock, Code, Layers, MessagesSquare, Pencil, RotateCcw, Search, Send, Sparkles, X } from "lucide-react";
@@ -10,6 +11,7 @@ import { useConversation } from "./learning-ai";
 import { cadenceDue, depthLabel, lastCompleted, lastCovered, longDate, MODES, Pill, Prose, shortDate, Spinner, titleOf, whenLabel } from "./learning-common";
 import { DictationField } from "./learning-dictation";
 import styles from "./learning.module.css";
+import type { SessionStore } from "./use-learning";
 
 export type ResumeRequest = { session: LearningSession; nonce: number };
 
@@ -25,7 +27,7 @@ export function Transcript({ session, run, mode, onRetry, onRecheck, follow = tr
       {turn.input && (mode === "recall" && index === 0
         ? <details className={styles.explanation}><summary>Your explanation</summary><Prose text={turn.input} compact /></details>
         : <div className={styles.userTurn}><span className={styles.turnLabel}>You</span><p>{turn.input}</p></div>)}
-      <div className={styles.tutorTurn}><span className={styles.turnLabel}>Tutor</span><Prose text={turn.answer} /><PracticeSources answer={turn.answer} /></div>
+      <div className={styles.tutorTurn}><span className={styles.turnLabel}>Tutor</span><PracticeSources answer={turn.answer} /></div>
     </div>)}
     {run && <div className={styles.exchange}>
       {run.input && (mode === "recall" && session.turns.length === 0
@@ -38,7 +40,7 @@ export function Transcript({ session, run, mode, onRetry, onRecheck, follow = tr
             <button className="button small" onClick={run.phase === "stalled" ? onRecheck : onRetry}><RotateCcw size={14} /> {run.phase === "stalled" ? "Check again" : "Try again"}</button>
           </div>
         : <div className={styles.tutorTurn}><span className={styles.turnLabel}>Tutor</span>
-            {run.answer ? <><Prose text={run.answer} /><span className="stream-cursor" aria-label="Writing" /></>
+            {run.answer ? <><PracticeSources answer={run.answer} /><span className="stream-cursor" aria-label="Writing" /></>
               : <Spinner label={run.phase === "sending" ? "Sending…" : run.status === "running" ? "Reading the paper and thinking…" : "Waiting for the tutor…"} />}
           </div>}
     </div>}
@@ -65,12 +67,12 @@ export function Composer({ value, onChange, onSend, busy, disabled, placeholder,
 }
 
 /* ---------- Suggested cards ---------- */
-export function ProposalList({ proposals, papers, concepts, added, onEdit, onDismiss, onAccept }: {
-  proposals: Proposal[]; papers: Map<string, Paper>; concepts: Concept[]; added: number;
+export function ProposalList({ busy, proposals, papers, concepts, added, onEdit, onDismiss, onAccept }: {
+  busy: boolean; proposals: Proposal[]; papers: Map<string, Paper>; concepts: Concept[]; added: number;
   onEdit: Conversation["edit"]; onDismiss: Conversation["dismiss"]; onAccept: Conversation["accept"];
 }) {
   if (!proposals.length && !added) return null;
-  return <section className={styles.proposals} aria-label="Suggested flashcards">
+  return <section className={styles.proposals} inert={busy} aria-busy={busy} aria-label="Suggested flashcards">
     <header>
       <div><h3>{proposals.length ? `${proposals.length} suggested card${proposals.length === 1 ? "" : "s"}` : "Cards added"}</h3>
         <p>{proposals.length ? "Written from this paper's source passages. Edit anything that isn't how you'd say it, then keep the ones worth reviewing." : ""}
@@ -91,7 +93,7 @@ function ProposalCard({ proposal, paper, concepts, onEdit, onDismiss, onAccept }
     {editing ? <>
       <label className={styles.fieldLabel}>Question<textarea rows={2} maxLength={500} value={proposal.question} onChange={e => onEdit(proposal.id, { question: e.target.value })} className={styles.input} /></label>
       <label className={styles.fieldLabel}>Answer<textarea rows={4} maxLength={2400} value={proposal.answer} onChange={e => onEdit(proposal.id, { answer: e.target.value })} className={styles.input} /></label>
-    </> : <><p className={styles.proposalQuestion}>{proposal.question}</p><p className={styles.proposalAnswer}>{proposal.answer}</p></>}
+    </> : <><div className={styles.proposalQuestion}><Prose text={proposal.question} compact /></div><div className={styles.proposalAnswer}><Prose text={proposal.answer} compact /></div></>}
     {concepts.length > 0 && <div className={styles.chips} role="group" aria-label="Link to concepts">
       <span className={styles.hint}>Link to</span>
       {concepts.map(c => { const on = proposal.conceptIds.includes(c.id); return <button key={c.id} type="button" aria-pressed={on} disabled={saving} className={styles.chip}
@@ -107,17 +109,9 @@ function ProposalCard({ proposal, paper, concepts, onEdit, onDismiss, onAccept }
 }
 
 /* ---------- Paper picker ---------- */
-const PICK_LIMIT: Record<LearningMode, number> = { recall: 1, interview: 4, synthesis: 12, implementation: 3 };
-function suggestPapers(papers: Paper[], data: LearningData, count: number) {
-  const covered = lastCovered(data.sessions);
-  const rank = { master: 0, understand: 1, reference: 2 };
-  const studied = papers.filter(p => (data.depths[p.id] ?? "reference") !== "reference");
-  return [...(studied.length ? studied : papers)]
-    .sort((a, b) => (covered.get(a.id) ?? "").localeCompare(covered.get(b.id) ?? "") || rank[data.depths[a.id] ?? "reference"] - rank[data.depths[b.id] ?? "reference"] || a.title.localeCompare(b.title))
-    .slice(0, count).map(p => p.id);
-}
-function PaperPicker({ papers, data, selected, max, onChange }: { papers: Paper[]; data: LearningData; selected: string[]; max: number; onChange: (ids: string[]) => void }) {
+function PaperPicker({ papers, data, selected, mode, onChange }: { papers: Paper[]; data: LearningData; selected: string[]; mode: PracticeSetup["mode"]; onChange: (ids: string[]) => void }) {
   const [query, setQuery] = useState("");
+  const max = pickLimit[mode];
   const covered = useMemo(() => lastCovered(data.sessions), [data.sessions]);
   const needle = query.trim().toLowerCase();
   const shown = papers.filter(p => !needle || `${p.title} ${p.authors} ${p.topics.join(" ")}`.toLowerCase().includes(needle));
@@ -126,7 +120,7 @@ function PaperPicker({ papers, data, selected, max, onChange }: { papers: Paper[
     <div className={styles.pickerBar}>
       <label className={styles.search}><Search size={15} aria-hidden="true" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search your library" aria-label="Search papers" /></label>
       <span className={styles.hint}>{selected.length} of {max} selected</span>
-      <button className="text-button" onClick={() => onChange(suggestPapers(papers, data, Math.min(max, 3)))}><Sparkles size={13} /> Suggest</button>
+      <button className="text-button" onClick={() => onChange(practiceSelection(papers, data, {mode}))}><Sparkles size={13} /> Suggest</button>
     </div>
     <ul className={styles.pickerList} role="group" aria-label="Papers">
       {shown.map(paper => {
@@ -155,10 +149,11 @@ const QUICK: Record<Exclude<LearningMode, "recall">, string[]> = {
   implementation: ["Give me a hint without the answer.", "Show a small test I can check by hand.", "Here's my approach. Please review it."],
 };
 
-export function PracticePanel({ papers, data, save, resume, onOpenPaper }: {
+export function PracticePanel({ setup, papers, data, save, refresh, saveSession, resume, onOpenPaper }: {
+  setup: (PracticeSetup & {nonce:number}) | null;
   papers: Paper[]; data: LearningData; save: (action: LearningAction) => Promise<boolean>; resume: ResumeRequest | null; onOpenPaper: (id: string) => void;
-}) {
-  const conversation = useConversation({ data, save });
+} & SessionStore) {
+  const conversation = useConversation({ data, save, refresh, saveSession });
   const { session, run } = conversation;
   const [view, setView] = useState<"home" | "setup" | "run">("home");
   const [mode, setMode] = useState<Exclude<LearningMode, "recall">>("interview");
@@ -177,9 +172,14 @@ export function PracticePanel({ papers, data, save, resume, onOpenPaper }: {
     setView("run");
   }, [resume, conversation]);
 
-  const openSetup = (next: Exclude<LearningMode, "recall">) => {
-    setMode(next); setFocus(""); setSelected(suggestPapers(papers, data, next === "synthesis" ? 4 : next === "interview" ? 2 : 1)); setView("setup");
+  const openSetup = (options: PracticeSetup) => {
+    setMode(options.mode); setFocus(""); setSelected(practiceSelection(papers, data, options)); setView("setup");
   };
+  useEffect(() => {
+    if (!setup || setup.nonce <= handled.current) return;
+    handled.current = setup.nonce;
+    openSetup(setup);
+  }, [setup]);
   const min = mode === "synthesis" ? 2 : 1;
   const start = () => {
     conversation.begin({ id: crypto.randomUUID(), mode, paperIds: selected, turns: [], updatedAt: new Date().toISOString() }, { focus });
@@ -188,7 +188,7 @@ export function PracticePanel({ papers, data, save, resume, onOpenPaper }: {
   };
   const submit = () => { if (!reply.trim()) return; conversation.send(reply); setReply(""); };
   const finish = async () => setFinishError(!(await conversation.complete()));
-  const busy = Boolean(run && run.phase !== "failed");
+  const busy = conversation.saving || Boolean(run && (run.phase !== "failed" || run.retry === "same"));
   const done = Boolean(session?.completedAt);
 
   if (view === "run" && session) {
@@ -205,7 +205,7 @@ export function PracticePanel({ papers, data, save, resume, onOpenPaper }: {
           {!done && <button className="button" disabled={!session.turns.length || busy} onClick={() => void finish()}><CheckCircle2 size={14} /> Finish session</button>}
         </div>
       </header>
-      {conversation.saveError && <div className={styles.notice} role="alert" data-kind="error"><p>{conversation.saveError}</p><button className="button small" onClick={conversation.retrySave}>Save again</button></div>}
+      {conversation.saveError && <div className={styles.notice} role="alert" data-kind="error"><p>{conversation.saveError}</p>{conversation.canRetrySave && <button className="button small" onClick={conversation.retrySave}>Save again</button>}</div>}
       {finishError && <div className={styles.notice} role="alert" data-kind="error"><p>Couldn&apos;t mark the session finished. Try again.</p></div>}
       <Transcript session={session} run={run} mode={m} onRetry={conversation.retry} onRecheck={conversation.recheck} />
       {done ? <div className={styles.notice} data-kind="done"><p><CheckCircle2 size={15} /> Finished {longDate(session.completedAt!)}. It&apos;s saved in History.</p><button className="button small" onClick={() => setView("home")}>Back to Practice</button></div>
@@ -223,8 +223,8 @@ export function PracticePanel({ papers, data, save, resume, onOpenPaper }: {
       <div className={styles.setupGrid}>
         <section className={styles.card}>
           <h3>Choose papers</h3>
-          <p className={styles.muted}>{mode === "synthesis" ? "Pick at least two. The tutor reads each one's source passages." : "The tutor reads these papers' source passages and quizzes you on them."} Suggestions favour what you practised least recently.</p>
-          <PaperPicker papers={papers} data={data} selected={selected} max={PICK_LIMIT[mode]} onChange={setSelected} />
+          <p className={styles.muted}>{mode === "synthesis" ? "Pick at least two. The tutor reads each one's source passages." : "The tutor reads these papers' source passages and quizzes you on them."} Suggestions prioritize recent struggles and less familiar papers.</p>
+          <PaperPicker papers={papers} data={data} selected={selected} mode={mode} onChange={setSelected} />
         </section>
         <aside className={styles.card}>
           <h3>Session</h3>
@@ -239,7 +239,7 @@ export function PracticePanel({ papers, data, save, resume, onOpenPaper }: {
     </div>;
   }
 
-  const open = data.sessions.filter(s => s.mode !== "recall" && s.turns.length && !s.completedAt);
+  const open = data.sessions.filter(s => s.mode !== "recall" && (s.turns.length || s.pending || s.failed) && !s.completedAt);
   return <div className={styles.stack}>
     <header className={styles.sectionHeader}><div><h2>Practice</h2><p className={styles.lede}>Longer, conversational sessions that go deeper than flashcards.</p></div></header>
     <div className={styles.modeGrid}>
@@ -253,7 +253,7 @@ export function PracticePanel({ papers, data, save, resume, onOpenPaper }: {
             <span className={styles.hint}>{last ? `Last finished ${whenLabel(last).toLowerCase()}` : "Not done yet"}</span>
             {due !== null && <Pill kind={due <= 0 ? "mid" : "neutral"}>{due <= 0 ? "Due now" : `Due in ${due} day${due === 1 ? "" : "s"}`}</Pill>}
           </div>
-          <button className={`button${due !== null && due <= 0 ? " primary" : ""}`} disabled={!papers.length} onClick={() => openSetup(key)}>Set up session</button>
+          <button className={`button${due !== null && due <= 0 ? " primary" : ""}`} disabled={!papers.length} onClick={() => openSetup({mode:key})}>Set up session</button>
         </article>;
       })}
     </div>

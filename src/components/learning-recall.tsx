@@ -9,6 +9,7 @@ import { DEPTHS, longDate, Pill, RECALL_PROMPTS, shortDate } from "./learning-co
 import { DictationField } from "./learning-dictation";
 import { Composer, ProposalList, Transcript, type ResumeRequest } from "./learning-session";
 import styles from "./learning.module.css";
+import type { SessionStore } from "./use-learning";
 
 const PER_ANSWER = 1150;
 const draftKey = (paperId: string) => `afterimage:learning:recall:${paperId}`;
@@ -32,11 +33,11 @@ export function DepthControl({ value, onChange, disabled, label }: { value: Dept
 
 const FOLLOW_UPS = ["Quiz me on what I missed.", "Explain the mechanism more simply.", "Which math should I be able to reproduce?"];
 
-export function RecallView({ paper, data, save, resume, onBack, onOpenPaper }: {
+export function RecallView({ paper, data, save, refresh, saveSession, resume, onBack, onOpenPaper }: {
   paper: Paper; data: LearningData; save: (action: LearningAction) => Promise<boolean>; resume: ResumeRequest | null;
   onBack: () => void; onOpenPaper: (id: string) => void;
-}) {
-  const conversation = useConversation({ data, save });
+} & SessionStore) {
+  const conversation = useConversation({ data, save, refresh, saveSession });
   const { session, run } = conversation;
   const [view, setView] = useState<"write" | "review">("write");
   const [answers, setAnswers] = useState(() => readDraft(paper.id));
@@ -76,7 +77,7 @@ export function RecallView({ paper, data, save, resume, onBack, onOpenPaper }: {
   const again = () => { conversation.begin(null); setAnswers(RECALL_PROMPTS.map(() => "")); writeDraft(paper.id, RECALL_PROMPTS.map(() => "")); setStep(0); setView("write"); setFinished(false); };
   const sendReply = () => { if (reply.trim()) { conversation.send(reply); setReply(""); } };
   const paperMap = useMemo(() => new Map([[paper.id, paper]]), [paper]);
-  const busy = Boolean(run && run.phase !== "failed");
+  const busy = conversation.saving || Boolean(run && (run.phase !== "failed" || run.retry === "same"));
 
   const header = <header className={styles.runHeader}>
     <div>
@@ -94,11 +95,11 @@ export function RecallView({ paper, data, save, resume, onBack, onOpenPaper }: {
     {header}
     {notice && <p className={styles.fieldNote} role="alert">{notice}</p>}
     {depth === "reference" && !session.turns.length && <div className={styles.notice} data-kind="info"><p>This paper is a Reference, so no cards will be suggested. Raise it to Understand or Master and explain again to get cards.</p></div>}
-    {conversation.saveError && <div className={styles.notice} role="alert" data-kind="error"><p>{conversation.saveError}</p><button className="button small" onClick={conversation.retrySave}>Save again</button></div>}
+    {conversation.saveError && <div className={styles.notice} role="alert" data-kind="error"><p>{conversation.saveError}</p>{conversation.canRetrySave && <button className="button small" onClick={conversation.retrySave}>Save again</button>}</div>}
     {!session.turns.length && (run?.phase === "failed" || run?.phase === "stalled") &&
       <button className="text-button" onClick={() => { conversation.begin(null); setView("write"); }}><ArrowLeft size={13} /> Edit my explanation</button>}
     <Transcript session={session} run={run} mode="recall" onRetry={conversation.retry} onRecheck={conversation.recheck} />
-    <ProposalList proposals={conversation.proposals} papers={paperMap} concepts={data.concepts} added={conversation.added} onEdit={conversation.edit} onDismiss={conversation.dismiss} onAccept={conversation.accept} />
+    <ProposalList busy={busy} proposals={conversation.proposals} papers={paperMap} concepts={data.concepts} added={conversation.added} onEdit={conversation.edit} onDismiss={conversation.dismiss} onAccept={conversation.accept} />
     {!run && session.turns.length > 0 && conversation.proposals.length === 0 && conversation.added === 0 && depth !== "reference" && !session.completedAt && session.turns.length === 1 &&
       <p className={styles.hint}><Sparkles size={13} /> No new cards to review. Suggestions need matching passages from a saved reading kit.</p>}
     {finished || session.completedAt ? <div className={styles.notice} data-kind="done"><p><CheckCircle2 size={15} /> Finished. It&apos;s saved in History.</p>

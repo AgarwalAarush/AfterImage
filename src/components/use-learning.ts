@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clientRequest } from "@/lib/client-request";
-import { emptyLearning, mergePractice, type LearningAction, type PracticePage } from "@/lib/learning";
+import { emptyLearning, mergePractice, type LearningAction, type LearningData, type LearningSession, type PracticePage } from "@/lib/learning";
 
 async function readPage(url: string, init?: RequestInit): Promise<PracticePage> {
   const response = await clientRequest(url, init);
@@ -10,6 +10,11 @@ async function readPage(url: string, init?: RequestInit): Promise<PracticePage> 
   if (!response.ok) throw new Error(body.error || "Could not open practice. Please reload.");
   return body;
 }
+
+export type SessionStore = {
+  refresh: () => Promise<LearningData | null>;
+  saveSession: (action: Extract<LearningAction, {type: "sessionDetails"}>) => Promise<LearningSession | null>;
+};
 
 export function useLearning() {
   const [data, setData] = useState(emptyLearning);
@@ -19,11 +24,8 @@ export function useLearning() {
   const chain = useRef(Promise.resolve());
   const ready = useRef(false);
 
-  const reload = useCallback(() => {
-    chain.current = chain.current.then(async () => {
-      ready.current = false;
-      setLoading(true);
-      setError("");
+  const refresh = useCallback(() => {
+    const result = chain.current.then(async () => {
       try {
         let next = emptyLearning();
         let cursor = 0;
@@ -33,21 +35,28 @@ export function useLearning() {
           cursor = page.cursor ?? 0;
         } while (cursor);
         setData(current.current = next);
+        setError("");
         ready.current = true;
+        return next;
       } catch (e) {
         setError((e as Error).message);
-      } finally {
-        setLoading(false);
+        return null;
       }
     });
+    chain.current = result.then(() => {});
+    return result;
   }, []);
+  const reload = useCallback(() => {
+    setLoading(true);
+    void refresh().finally(() => setLoading(false));
+  }, [refresh]);
   useEffect(() => { reload(); }, [reload]);
 
   // Serialize dependent writes (e.g. save a concept, then link a card to it).
   // A lost response may mean a write committed. Do not replay it.
-  const save = useCallback((action: LearningAction) => {
+  const write = useCallback((action: LearningAction) => {
     const result = chain.current.then(async () => {
-      if (!ready.current) return false;
+      if (!ready.current) return null;
       try {
         const page = await readPage("/api/learning", {
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -55,14 +64,20 @@ export function useLearning() {
         });
         setData(current.current = mergePractice(current.current, page));
         setError("");
-        return true;
+        return page;
       } catch (e) {
         setError((e as Error).message);
-        return false;
+        return null;
       }
     });
     chain.current = result.then(() => {});
     return result;
   }, []);
-  return { data, loading, error, save, reload };
+  const save = useCallback(async (action: LearningAction) => !!await write(action), [write]);
+  const saveSession: SessionStore["saveSession"] = useCallback(async action => {
+    const page = await write(action);
+    const item = page?.items.find(item => item.kind === "session" && item.value.id === action.id);
+    return item?.kind === "session" ? item.value : null;
+  }, [write]);
+  return { data, loading, error, save, reload, refresh, saveSession };
 }

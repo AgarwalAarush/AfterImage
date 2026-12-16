@@ -22,7 +22,9 @@
   --l-blue: var(--theme-blue, #3f6f93);
   --l-blue-surface: var(--theme-blue-surface, #eef4f9);
   --l-blue-line: var(--theme-blue-line, #c9dae7);
+  width: calc(100% - 56px);
   max-width: 1192px;
+  container-type: inline-size;
   margin: 0 auto;
   padding: 44px 0 78px;
 }
@@ -270,7 +272,7 @@
 .paperMain { display: grid; gap: 4px; min-width: 0; }
 .paperMain h3 { font-size: 16px; line-height: 1.35; }
 .paperMain p { font-size: 12px; color: var(--l-muted); }
-.paperMeta { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 12px; color: var(--l-muted); min-height: 22px; }
+.paperMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; font-size: 12px; color: var(--l-muted); min-height: 22px; }
 .paperActions { display: grid; gap: 10px; justify-items: end; flex: none; }
 .segmented { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--control-radius, 8px); background: var(--l-surface); }
 .segmented button { min-height: 28px; padding: 0 11px; border-radius: 5px; font-size: 12px; color: var(--l-muted); }
@@ -349,9 +351,19 @@
 .historyDetail { display: grid; gap: 22px; align-content: start; min-width: 0; padding: 28px 32px; background: var(--l-paper); border: 1px solid var(--l-line); border-radius: 13px; min-height: 360px; }
 .historyDetail h3 { font-size: 20px; margin-bottom: 4px; }
 
-@media (max-width: 1100px) {
+@container (max-width: 940px) {
+  .conceptsGrid, .historyGrid { grid-template-columns: 260px minmax(0, 1fr); }
+  .recallGrid { grid-template-columns: 210px minmax(0, 1fr); }
+  .steps { padding: 12px; }
+  .editorHead { flex-wrap: wrap; }
+  .historyDetail { padding: 20px; }
+  .filters button { padding-inline: 8px; }
+  .paperRow { gap: 14px; }
+  .modeGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 760px) {
   .modeGrid, .grades { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .todayGrid, .setupGrid, .recallGrid, .conceptsGrid, .historyGrid { grid-template-columns: 1fr; }
+  .todayGrid, .setupGrid, .recallGrid, .conceptsGrid, .historyGrid { grid-template-columns: minmax(0, 1fr); }
   .steps, .conceptList, .historyList, .setupGrid aside { position: static; max-height: none; }
   .paperRow { flex-direction: column; align-items: stretch; }
   .paperActions { justify-items: start; }
@@ -360,3 +372,5 @@
   .dots i, .listening i { animation: none; }
   .progress span, .switchTrack, .switchTrack span, .well, .grade { transition: none; }
 }
+.prose .sourceLink { color: var(--l-accent); font: 550 .8em/1 var(--font-sans); vertical-align: .12em; white-space: nowrap; }
+.prose .sourceLink:hover { text-decoration: underline; }

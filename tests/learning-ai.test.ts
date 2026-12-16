@@ -13,6 +13,9 @@ import {
   type LearningAiRequest, type LearningAiResult, type LearningAiSubmission, type LearningContext,
 } from "../src/lib/learning-ai";
 import { learningEvidence } from "../src/lib/learning-ai-evidence";
+import { LearningDatabase, type LearningOperation } from "../src/lib/learning-storage";
+import type { LearningSession, PracticePage } from "../src/lib/learning";
+import { GET as getPractice } from "../src/app/api/learning/route";
 import type { Paper } from "../src/lib/types";
 import { assistantPrompt } from "../worker/assistant-codex";
 import { runAssistantWorker, type WorkerReply } from "../worker/assistant-runtime";
@@ -35,7 +38,23 @@ function paper(arxivId: string, title: string, sentence: string): Paper {
 }
 
 function request(fields: Partial<LearningAiRequest> = {}): LearningAiRequest {
-  return { id: randomUUID(), mode: "recall", paperIds: [first.id], input: "I think a learned critic estimates the baseline.", generateCards: false, ...fields };
+  const id = fields.id ?? randomUUID();
+  return { id, sessionId: id, mode: "recall", paperIds: [first.id], input: "I think a learned critic estimates the baseline.", generateCards: false, ...fields };
+}
+
+function practicePage(practice: LearningDatabase) {
+  return practice.execute({op: "page"}) as PracticePage;
+}
+
+function readSession(practice: LearningDatabase, id: string): LearningSession {
+  const session = practice.session(id);
+  assert.ok(session);
+  return session;
+}
+
+function seedLibrary(sql: DatabaseSync) {
+  sql.exec("CREATE TABLE state(id INTEGER PRIMARY KEY,data TEXT)");
+  sql.prepare("INSERT INTO state VALUES(1,?)").run(JSON.stringify({...initialState(), papers: [first, second]}));
 }
 
 function ordinary(db: AssistantDatabase, paperId: string, question: string, at: number, complete = true) {
@@ -63,12 +82,18 @@ function response(cards: unknown) {
 test("learning queue negotiates worker capability and isolates learning prompts, snapshots and replies from ordinary APIs", async () => {
   const sql = new DatabaseSync(":memory:");
   try {
-    const db = new AssistantDatabase(sql);
+    seedLibrary(sql);
+    const db = new AssistantDatabase(sql), practice = new LearningDatabase(sql);
+    practice.execute({op:"save", revision:0, action:{type:"depth", paperId:first.id, depth:"master"}}, time);
     const evidence = await learningEvidence([first]);
     const input = request({ generateCards: true });
     const queued = db.execute({ op: "learningEnqueue", input, evidence }, time) as LearningAiSubmission;
+    const pending = {id:input.id, input:input.input, generateCards:true};
+    assert.deepEqual(readSession(practice, input.sessionId).pending, pending);
+    assert.deepEqual(readSession(practice, input.sessionId).turns, []);
     assert.deepEqual(db.execute({ op: "learningCheck", input }, time), queued);
     assert.deepEqual(db.execute({ op: "learningEnqueue", input, evidence }, time), queued);
+    assert.equal(practicePage(practice).revision, 2);
     assert.equal((db.execute({ op: "learningCheck", input: { ...input, input: "Different" } }, time) as { status: number }).status, 409);
     assert.deepEqual(db.execute({ op: "claim" }, time), { request: null });
     const another = request({ conversationId: queued.conversationId });
@@ -91,7 +116,15 @@ test("learning queue negotiates worker capability and isolates learning prompts,
     assert.match(partial.answer, /Group estimators · Algorithm/);
     assert.doesNotMatch(JSON.stringify(partial), /leaseToken|flashcards|evidenceQuote|learned critic/);
     db.execute({ op: "update", action: "complete", ...claim.request, answer: response(candidates) }, time + 4);
+    const saved = readSession(practice, input.sessionId);
+    assert.equal(saved.pending, undefined);
+    assert.equal(saved.turns.length, 1);
+    assert.equal(saved.suggestions?.length, 3);
+    assert.ok(saved.suggestions?.every(card => card.paperId === first.id && card.sourceId === first.sources[0].id && card.id));
+    assert.deepEqual(db.execute({ op: "update", action: "complete", ...claim.request, answer: "Duplicate" }, time + 4), {cancelled: true});
     const completed = db.execute({ op: "learningGet", id: input.id }, time + 4) as LearningAiResult;
+    assert.deepEqual(readSession(practice, input.sessionId), saved);
+    assert.equal(practicePage(practice).revision, 3);
     assert.equal(completed.status, "complete");
     assert.equal(completed.cards?.length, 3);
     assert.ok(completed.cards?.every(card => card.paperId === first.id && card.sourceId === first.sources[0].id));
@@ -128,7 +161,9 @@ test("an interview uses completed ordinary questions across conversations and re
     assert.doesNotMatch(prompt.input, /PRIVATE|FAILED QUESTION|UNSELECTED PAPER/);
     const opener = "How do the two baselines differ? [source:p1-s1][source:p2-s1]";
     db.execute({ op: "update", action: "complete", ...claim.request, answer: opener }, time + 1);
-    const followup = request({ ...input, id: randomUUID(), input: "A critic estimates expected return from state.", conversationId: queued.conversationId });
+    const practice = new LearningDatabase(sql);
+    const followup = request({ ...input, id: randomUUID(), input: "A critic estimates expected return from state.",
+      conversationId: queued.conversationId, sessionUpdatedAt: readSession(practice, input.id).updatedAt });
     assert.deepEqual(db.execute({ op: "learningEnqueue", input: followup, evidence }, time + 2), { id: followup.id, conversationId: queued.conversationId });
     const next = db.execute({ op: "claim", capability: learningAiCapability }, time + 2) as { context: LearningContext };
     const nextPayload = JSON.parse(assistantPrompt(next.context).input);
@@ -230,6 +265,9 @@ test("learning admission validates the paper set, shares limits and expires queu
     assert.equal(db.execute({ op: "learningGet", id: input.id }, later), null);
     db.execute({ op: "learningEnqueue", input, evidence }, later);
     assert.equal((db.execute({ op: "learningGet", id: input.id }, later + 120_001) as LearningAiResult).status, "failed");
+    const expired = readSession(new LearningDatabase(sql), input.sessionId);
+    assert.equal(expired.pending, undefined);
+    assert.equal(expired.failed?.id, input.id);
     assert.deepEqual(db.execute({ op: "claim", capability: learningAiCapability }, later + 120_001), { request: null });
     assert.equal(learningAiRequestSchema.safeParse({ ...input, generateCards: true, paperIds: [first.id, second.id] }).success, false);
     assert.equal(learningAiRequestSchema.safeParse({ ...input, input: "" }).success, false);
@@ -257,7 +295,8 @@ test("authenticated HTTP and worker paths persist a synthesis turn through signe
     }
     sql.close();
   });
-  const db = new AssistantDatabase(sql);
+  const db = new AssistantDatabase(sql), practice = new LearningDatabase(sql);
+  let loseEnqueueResponse = true;
   const seen = new Map<string, number>();
   t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
     assert.equal(url.href, "https://bridge.example/internal/storage");
@@ -265,8 +304,14 @@ test("authenticated HTTP and worker paths persist a synthesis turn through signe
     assert.ok(verifyBackendRequest(new Headers(init.headers), body, signedSecret, seen));
     const message = JSON.parse(body);
     if (message.action === "snapshot") return Response.json({ version: 1, data: { ...initialState(), papers: [first, second] } });
+    if (message.action === "learning") return Response.json(practice.execute(message.operation as LearningOperation));
     assert.equal(message.action, "assistant");
-    return Response.json(db.execute(message.operation as AssistantOperation));
+    const result = db.execute(message.operation as AssistantOperation);
+    if (message.operation.op === "learningEnqueue" && loseEnqueueResponse) {
+      loseEnqueueResponse = false;
+      throw new Error("Fixture dropped the response after commit");
+    }
+    return Response.json(result);
   });
 
   const input = request({ mode: "synthesis", input: "", paperIds: [first.id, second.id], focus: "Credit assignment" });
@@ -282,12 +327,22 @@ test("authenticated HTTP and worker paths persist a synthesis turn through signe
   assert.equal((await submit(undefined, { ...input, paperIds: ["not-in-library"] })).status, 404);
   assert.equal((await submit(undefined, { ...input, paperIds: [first.id, first.id] })).status, 400);
   assert.equal((await submit(undefined, { ...input, input: "x".repeat(64_001) })).status, 413);
+  assert.equal((await submit()).status, 503);
+  const poll = () => GET(new Request(`${base}?id=${input.id}`));
+  const queued = await (await poll()).json() as LearningAiResult;
+  assert.equal(queued.status, "queued");
+  assert.equal(queued.id, input.id);
+  assert.equal(queued.sessionId, input.sessionId);
+  const history = () => getPractice(new Request("https://afterimage.example/api/learning"));
+  const pending = await (await history()).json() as PracticePage;
+  assert.deepEqual(pending.items[0], {kind: "session", value: readSession(practice, input.sessionId)});
+  assert.equal(readSession(practice, input.sessionId).pending?.id, input.id);
+  assert.equal(readSession(practice, input.sessionId).turns.length, 0);
   const submitted = await submit();
   assert.equal(submitted.status, 200);
   assert.equal(submitted.headers.get("cache-control"), "private, no-store");
-  assert.deepEqual(Object.keys(await submitted.json()).sort(), ["conversationId", "id"]);
-  const poll = () => GET(new Request(`${base}?id=${input.id}`));
-  assert.deepEqual(await (await poll()).json(), { status: "queued", answer: "" });
+  assert.deepEqual(await submitted.json(), {id: input.id, conversationId: queued.conversationId});
+  assert.deepEqual(await (await history()).json(), pending);
   assert.equal((await GET(new Request(`${base}?id=${randomUUID()}`))).status, 404);
   assert.equal((await workerPost(new Request("https://afterimage.example/api/assistant/worker", {
     method: "POST", body: JSON.stringify({ action: "claim", protocol: 2, capability: learningAiCapability }),
@@ -310,8 +365,11 @@ test("authenticated HTTP and worker paths persist a synthesis turn through signe
       onText("Compare the group estimator [source:p1-s1] with the value model [source:p2-s1].");
     },
   });
+  const savedBeforePoll = readSession(practice, input.sessionId);
+  assert.equal(savedBeforePoll.pending, undefined);
   const result = await (await poll()).json() as LearningAiResult;
   assert.equal(result.status, "complete");
+  assert.deepEqual(savedBeforePoll.turns, [{input: input.input, answer: result.answer}]);
   assert.match(result.answer, /2401\.00001.*2401\.00002/);
   assert.equal(result.cards, undefined);
   assert.doesNotMatch(JSON.stringify(result), /leaseToken|excerpt|Credit assignment/);
@@ -335,11 +393,7 @@ test("the recall prompt names all eight dimensions and implementation mode sets 
 test("interviews revisit difficult retrieval prompts from the selected papers without sending solutions or notes", async () => {
   const sql = new DatabaseSync(":memory:");
   try {
-    const {LearningDatabase} = await import("../src/lib/learning-storage");
-    const library = initialState();
-    library.papers = [first, second];
-    sql.exec("CREATE TABLE state(id INTEGER PRIMARY KEY,data TEXT)");
-    sql.prepare("INSERT INTO state VALUES(1,?)").run(JSON.stringify(library));
+    seedLibrary(sql);
     const db = new AssistantDatabase(sql), practice = new LearningDatabase(sql);
     const cards = [first, second, first].map((p, i) => ({
       id: randomUUID(), paperId: p.id, conceptIds: [], question: "Challenge " + i, answer: "Private solution",
@@ -355,4 +409,140 @@ test("interviews revisit difficult retrieval prompts from the selected papers wi
     assert.deepEqual(JSON.parse(payload).difficultQuestions,[{paperId:first.id,question:"Challenge 0"}]);
     assert.doesNotMatch(payload,/Private solution|Challenge 1|Challenge 2/);
   } finally { sql.close(); }
+});
+
+test("a failed queue insert rolls back the pending session and conversation", async t => {
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  seedLibrary(sql);
+  const db = new AssistantDatabase(sql), practice = new LearningDatabase(sql);
+  const input = request(), evidence = await learningEvidence([first]);
+  sql.exec(`CREATE TRIGGER drop_turn BEFORE INSERT ON assistant_turns BEGIN
+    SELECT RAISE(ABORT, 'fixture queue failure');
+  END`);
+
+  assert.throws(() => db.execute({op: "learningEnqueue", input, evidence}, time), /fixture queue failure/);
+  assert.deepEqual(practicePage(practice), {revision: 0, items: []});
+  assert.equal(db.execute({op: "learningGet", id: input.id}, time), null);
+  assert.equal(sql.prepare("SELECT count(*) AS count FROM assistant_conversations").get()!.count, 0);
+  sql.exec("DROP TRIGGER drop_turn");
+  db.execute({op: "learningEnqueue", input, evidence}, time);
+  assert.equal(readSession(practice, input.sessionId).pending?.id, input.id);
+});
+
+test("a zero-turn failure is durably retryable and an old request cannot overwrite the retry", async t => {
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  seedLibrary(sql);
+  const db = new AssistantDatabase(sql), practice = new LearningDatabase(sql);
+  const input = request(), evidence = await learningEvidence([first]);
+  const {conversationId} = db.execute({op: "learningEnqueue", input, evidence}, time) as LearningAiSubmission;
+  const pending = readSession(practice, input.sessionId);
+  const firstClaim = db.execute({op: "claim", capability: learningAiCapability}, time) as {request: {id: string; leaseToken: string}};
+  db.execute({op: "update", action: "fail", ...firstClaim.request}, time);
+  const failed = readSession(practice, input.sessionId);
+  assert.equal(failed.pending, undefined);
+  assert.equal(failed.failed?.id, input.id);
+  assert.equal(failed.failed?.input, input.input);
+  assert.deepEqual(failed.turns, []);
+
+  const retry = request({...input, id: randomUUID(), conversationId, sessionUpdatedAt: failed.updatedAt});
+  const stale = {...retry, sessionUpdatedAt: pending.updatedAt};
+  assert.equal((db.execute({op: "learningEnqueue", input: stale, evidence}, time) as {status: number}).status, 409);
+  assert.deepEqual(readSession(practice, input.sessionId), failed);
+  db.execute({op: "learningEnqueue", input: retry, evidence}, time);
+  assert.deepEqual(db.execute({op: "update", action: "complete", ...firstClaim.request, answer: "Late reply"}, time), {cancelled: true});
+  assert.equal((db.execute({op: "learningGet", id: input.id}, time) as LearningAiResult).status, "failed");
+  const retried = readSession(practice, input.sessionId);
+  assert.equal(retried.pending?.id, retry.id);
+  assert.equal(retried.failed, undefined);
+  assert.deepEqual(retried.turns, []);
+  const secondClaim = db.execute({op: "claim", capability: learningAiCapability}, time) as typeof firstClaim;
+  db.execute({op: "update", action: "complete", ...secondClaim.request, answer: "Retried reply"}, time);
+  assert.deepEqual(readSession(practice, input.sessionId).turns, [{input: input.input, answer: "Retried reply"}]);
+});
+
+test("deleting a pending session wins over late completion, stale enqueues and stale session edits", async t => {
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  seedLibrary(sql);
+  const db = new AssistantDatabase(sql), practice = new LearningDatabase(sql);
+  const input = request(), evidence = await learningEvidence([first]);
+  const queued = db.execute({op: "learningEnqueue", input, evidence}, time) as LearningAiSubmission;
+  const pending = readSession(practice, input.sessionId);
+  const {request: lease} = db.execute({op: "claim", capability: learningAiCapability}, time) as {request: {id: string; leaseToken: string}};
+  assert.ok("removed" in practice.execute({op: "save", revision: 1, action: {type: "deleteSession", id: input.sessionId}}, time + 1));
+
+  assert.deepEqual(db.execute({op: "update", action: "complete", ...lease, answer: "The answer arrived late."}, time + 2), {ok: true});
+  assert.equal((db.execute({op: "learningGet", id: input.id}, time + 2) as LearningAiResult).status, "complete");
+  assert.deepEqual(db.execute({op: "learningEnqueue", input, evidence}, time + 3), queued);
+  for (const stale of [
+    {...input, id: randomUUID()},
+    {...input, id: randomUUID(), conversationId: queued.conversationId, sessionUpdatedAt: pending.updatedAt},
+  ]) {
+    assert.equal((db.execute({op: "learningEnqueue", input: stale, evidence}, time + 3) as {status: number}).status, 409);
+  }
+  assert.equal((practice.execute({op: "save", revision: 2, action: {
+    type: "sessionDetails", id: pending.id, updatedAt: pending.updatedAt, suggestions: [],
+  }}, time + 3) as {status: number}).status, 409);
+  assert.deepEqual(practicePage(practice), {revision: 2, items: []});
+});
+
+test("a saved legacy pending request reconciles by ID without reposting or duplicating replies", async t => {
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  seedLibrary(sql);
+  const db = new AssistantDatabase(sql), practice = new LearningDatabase(sql);
+  const input = request(), evidence = await learningEvidence([first]);
+  db.execute({op: "learningEnqueue", input, evidence}, time);
+
+  const legacyId = randomUUID();
+  sql.prepare("UPDATE practice_items SET id=?,data=json_set(data,'$.id',?) WHERE id=?").run(legacyId, legacyId, input.sessionId);
+  sql.prepare(`UPDATE assistant_turns SET status='complete',
+    data=json_set(json_remove(data,'$.evidence.input.sessionId'),'$.status','complete','$.evidence.reply',?)
+    WHERE id=?`).run("Legacy reply", input.id);
+
+  assert.equal(readSession(practice, legacyId).pending?.id, input.id);
+  db.execute({op: "learningGet", id: input.id}, time);
+  const recovered = readSession(practice, legacyId);
+  assert.deepEqual(recovered.turns, [{input: input.input, answer: "Legacy reply"}]);
+  assert.equal(recovered.pending, undefined);
+  assert.deepEqual(db.execute({op: "learningGet", id: input.id}, time), db.execute({op: "learningGet", id: input.id}, time));
+  assert.deepEqual(readSession(practice, legacyId), recovered);
+  assert.equal(practicePage(practice).revision, 2);
+});
+
+test("client reconciles a lost POST by request ID and only replays after a deliberate retry and a 404", async t => {
+  const {submitTutor} = await import("../src/lib/learning-client");
+  const input = request();
+  const conversationId = randomUUID();
+  const existing = {id: input.id, sessionId: input.sessionId, conversationId, status: "queued", answer: ""};
+  const calls: string[] = [];
+  let delivery: "lost-after-commit" | "uncertain-no-commit" | "acknowledged" = "lost-after-commit";
+
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    calls.push(init.method || "GET");
+    if (init.method === "POST") {
+      assert.equal(url, "/api/learning/ai");
+      assert.deepEqual(JSON.parse(String(init.body)), input);
+      if (delivery === "lost-after-commit") throw new Error("Response dropped after commit");
+      if (delivery === "uncertain-no-commit") return Response.json({});
+      return Response.json({id: input.id, conversationId});
+    }
+    assert.equal(url, `/api/learning/ai?id=${input.id}`);
+    return delivery === "lost-after-commit" ? Response.json(existing) : Response.json({error: "Not found"}, {status: 404});
+  });
+
+  assert.ok("conversationId" in await submitTutor(input, false));
+  assert.deepEqual(calls.splice(0), ["POST", "GET"]);
+  assert.ok("conversationId" in await submitTutor(input, true));
+  assert.deepEqual(calls.splice(0), ["GET"]);
+
+  delivery = "uncertain-no-commit";
+  assert.deepEqual(await submitTutor(input, false), {error: "Couldn't confirm whether the tutor received your request.", retry: "same"});
+  assert.deepEqual(calls.splice(0), ["POST", "GET"]);
+
+  delivery = "acknowledged";
+  assert.ok("conversationId" in await submitTutor(input, true));
+  assert.deepEqual(calls, ["GET", "POST"]);
 });

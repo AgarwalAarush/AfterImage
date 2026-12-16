@@ -36,7 +36,7 @@ export async function macserverRequest<T>(request: BackendAction): Promise<T> {
   const body = JSON.stringify(request);
   const startedAt = performance.now();
   const readOnly = ["snapshot", "status", "workerClaimStatus", "assistantSnapshot", "documentList", "documentGet", "documentMetadata"].includes(request.action) ||
-    (request.action === "assistant" && ["list", "turns", "get", "source", "learningGet", "learningCheck"].includes(request.operation.op)) ||
+    (request.action === "assistant" && ["list", "turns", "get", "source", "learningCheck"].includes(request.operation.op)) ||
     (request.action === "learning" && ["page", "summary"].includes(request.operation.op));
   for (let attempt = 1; attempt <= (readOnly ? 2 : 1); attempt++) {
     let status: number | undefined;

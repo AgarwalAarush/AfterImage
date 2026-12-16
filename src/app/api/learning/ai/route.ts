@@ -27,7 +27,11 @@ export async function POST(req: Request) {
   catch { return error(invalidRequest, 400); }
   if (body === bodyTooLarge) return error("The learning request is too large.", 413);
   const parsed = learningAiRequestSchema.safeParse(body);
-  if (!parsed.success) return error(invalidRequest, 400);
+  if (!parsed.success) {
+    if (body && typeof body === "object" && "id" in body && !("sessionId" in body))
+      return error("Reload Practice before starting another tutor request.", 400);
+    return error(invalidRequest, 400);
+  }
   const input = parsed.data;
 
   try {

@@ -1,4 +1,5 @@
 "use client";
+import type { PracticeSetup } from "@/lib/practice-selection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Check, ExternalLink, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { retention, type Concept, type LearningAction, type LearningCard, type LearningData } from "@/lib/learning";
@@ -7,7 +8,7 @@ import { paperDisplayTitle } from "./paper-card-copy";
 import { dueLabel, meanRetention, Pill, Prose, RetentionPill, texSource, titleOf, whenLabel } from "./learning-common";
 import styles from "./learning.module.css";
 
-export type ConceptFocus = { id: string; nonce: number };
+export type ConceptFocus = { nonce: number } & ({ id: string } | { paperId: string });
 type TextField = "explanation" | "math" | "strengths" | "limitations" | "questions";
 const FIELDS: { key: TextField; label: string; hint: string; rows: number }[] = [
   { key: "explanation", label: "Explanation", hint: "In your own words. Markdown works.", rows: 6 },
@@ -48,8 +49,8 @@ function LinkPicker({ label, options, selected, onAdd, onRemove, onOpen, empty }
   </div>;
 }
 
-export function ConceptsPanel({ data, papers, save, focus, onOpenPaper }: {
-  data: LearningData; papers: Paper[]; save: (action: LearningAction) => Promise<boolean>; focus: ConceptFocus | null; onOpenPaper: (id: string) => void;
+export function ConceptsPanel({ onPrepare, data, papers, save, focus, onOpenPaper }: {
+  onPrepare: (options: PracticeSetup) => void; data: LearningData; papers: Paper[]; save: (action: LearningAction) => Promise<boolean>; focus: ConceptFocus | null; onOpenPaper: (id: string) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Concept | null>(null);
@@ -61,7 +62,7 @@ export function ConceptsPanel({ data, papers, save, focus, onOpenPaper }: {
   const handled = useRef(0);
   const paperMap = useMemo(() => new Map(papers.map(p => [p.id, p])), [papers]);
   const selected = data.concepts.find(c => c.id === selectedId);
-  const dirty = Boolean(draft && (isNew ? Boolean(draft.name.trim() || draft.explanation) : JSON.stringify(draft) !== JSON.stringify(selected)));
+  const dirty = Boolean(draft && (isNew ? Boolean(draft.name.trim() || FIELDS.some(f => draft[f.key].trim()) || draft.paperIds.length || draft.relatedIds.length) : JSON.stringify(draft) !== JSON.stringify(selected)));
 
   const confirmLeave = () => !dirty || window.confirm("Discard your unsaved changes?");
   const select = (id: string | null) => {
@@ -71,17 +72,21 @@ export function ConceptsPanel({ data, papers, save, focus, onOpenPaper }: {
   useEffect(() => {
     if (!focus || focus.nonce === handled.current) return;
     handled.current = focus.nonce;
-    setSelectedId(focus.id); setDraft(null); setIsNew(false); setError(""); setQuery("");
+    if (!confirmLeave()) return;
+    const creating = "paperId" in focus;
+    setSelectedId(creating ? null : focus.id);
+    setDraft(creating ? { ...blank(), paperIds: [focus.paperId] } : null);
+    setIsNew(creating); setError(""); setQuery("");
   }, [focus]);
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const list = data.concepts.filter(c => !needle || [c.name, c.explanation, c.math, c.strengths, c.limitations, c.questions].join(" ").toLowerCase().includes(needle))
+    const list = data.concepts.filter(c => !needle || [c.name, c.explanation, c.math, c.strengths, c.limitations, c.questions, ...c.paperIds.map(id => paperMap.get(id)?.title)].join(" ").toLowerCase().includes(needle))
       .map(c => ({ concept: c, ...stats(c, data.cards) }));
     const far = "9999";
     return list.sort((a, b) => sort === "review" ? (a.next ?? far).localeCompare(b.next ?? far) || a.concept.name.localeCompare(b.concept.name)
       : sort === "weak" ? (a.retention ?? 2) - (b.retention ?? 2) || a.concept.name.localeCompare(b.concept.name) : a.concept.name.localeCompare(b.concept.name));
-  }, [data.concepts, data.cards, query, sort]);
+  }, [data.concepts, data.cards, paperMap, query, sort]);
 
   const create = () => { if (!confirmLeave()) return; setDraft(blank()); setIsNew(true); setSelectedId(null); setError(""); };
   const edit = () => { if (selected) { setDraft({ ...selected }); setIsNew(false); setError(""); } };
@@ -124,7 +129,7 @@ export function ConceptsPanel({ data, papers, save, focus, onOpenPaper }: {
     <section className={styles.conceptDetail}>
       {draft ? <ConceptEditor draft={draft} setDraft={setDraft} papers={papers} data={data} isNew={isNew} saving={saving} error={error} dirty={dirty}
         onCancel={() => { if (confirmLeave()) { setDraft(null); setIsNew(false); setError(""); } }} onSave={() => void commit()} onOpenPaper={onOpenPaper} />
-        : selected ? <ConceptView concept={selected} data={data} papers={papers} paperMap={paperMap} error={error} saving={saving} save={save}
+        : selected ? <ConceptView onPrepare={onPrepare} concept={selected} data={data} papers={papers} paperMap={paperMap} error={error} saving={saving} save={save}
           onEdit={edit} onDelete={() => void remove()} onSelect={select} onOpenPaper={onOpenPaper} />
         : <div className={styles.empty}><BookOpen size={22} /><h3>{data.concepts.length ? "Choose a concept" : "Build your concept map"}</h3>
             <p>Each concept holds your explanation, the math, where it works and where it fails, and links to the papers and flashcards behind it.</p>
@@ -151,7 +156,7 @@ function ConceptEditor({ draft, setDraft, papers, data, isNew, saving, error, di
     {error && <p className={styles.fieldNote} role="alert">{error}</p>}
     {FIELDS.map(field => <div key={field.key} className={styles.field}>
       <label className={styles.fieldLabel} htmlFor={`concept-${field.key}`}>{field.label}<small>{field.hint}</small></label>
-      <textarea id={`concept-${field.key}`} className={`${styles.input}${field.key === "math" ? ` ${styles.mono}` : ""}`} rows={field.rows} value={draft[field.key]} onChange={e => set({ [field.key]: e.target.value })} />
+      <textarea id={`concept-${field.key}`} className={`${styles.input}${field.key === "math" ? ` ${styles.mono}` : ""}`} rows={field.rows} maxLength={24000} value={draft[field.key]} onChange={e => set({ [field.key]: e.target.value })} />
       {field.key === "math" && draft.math.trim() && <div className={styles.preview}><span className={styles.eyebrowText}>Preview</span><Prose text={texSource(draft.math)} compact /></div>}
     </div>)}
     <LinkPicker label="Papers" options={papers.map(p => ({ id: p.id, label: paperDisplayTitle(p.title), sub: `${p.authors} · ${p.year}` }))} selected={draft.paperIds}
@@ -161,11 +166,12 @@ function ConceptEditor({ draft, setDraft, papers, data, isNew, saving, error, di
   </form>;
 }
 
-function ConceptView({ concept, data, papers, paperMap, error, saving, save, onEdit, onDelete, onSelect, onOpenPaper }: {
-  concept: Concept; data: LearningData; papers: Paper[]; paperMap: Map<string, Paper>; error: string; saving: boolean;
+function ConceptView({ onPrepare, concept, data, papers, paperMap, error, saving, save, onEdit, onDelete, onSelect, onOpenPaper }: {
+  onPrepare: (options: PracticeSetup) => void; concept: Concept; data: LearningData; papers: Paper[]; paperMap: Map<string, Paper>; error: string; saving: boolean;
   save: (action: LearningAction) => Promise<boolean>; onEdit: () => void; onDelete: () => void; onSelect: (id: string) => void; onOpenPaper: (id: string) => void;
 }) {
   const info = stats(concept, data.cards);
+  const paperIds = concept.paperIds.filter(id => paperMap.has(id));
   const byId = new Map(data.concepts.map(c => [c.id, c]));
   const backlinks = data.concepts.filter(c => c.id !== concept.id && c.relatedIds.includes(concept.id) && !concept.relatedIds.includes(c.id));
   const related = [...concept.relatedIds.filter(id => byId.has(id)), ...backlinks.map(c => c.id)];
@@ -186,7 +192,11 @@ function ConceptView({ concept, data, papers, paperMap, error, saving, save, onE
         <span><small>Flashcards</small><b>{info.cards.length}</b></span>
       </> : <span className={styles.hint}>No flashcards linked yet. Add one below, or link suggested cards to this concept when you accept them.</span>}
     </div>
-    {[...FIELDS].map(field => concept[field.key].trim()
+    {paperIds.length > 0 && <div className={styles.rowActions}>
+      <button className="button small" onClick={() => onPrepare({mode: "interview", paperIds})}>Interview me</button>
+      {paperIds.length > 1 && <button className="button small" onClick={() => onPrepare({mode: "synthesis", paperIds})}>Compare linked papers</button>}
+    </div>}
+    {FIELDS.map(field => concept[field.key].trim()
       ? <section key={field.key} className={styles.noteSection}><h3>{field.label}</h3><Prose text={field.key === "math" ? texSource(concept.math) : concept[field.key]} /></section>
       : <section key={field.key} className={styles.noteSection} data-empty><h3>{field.label}</h3><button className="text-button" onClick={onEdit}><Plus size={12} /> Add</button></section>)}
     <section className={styles.noteSection}>

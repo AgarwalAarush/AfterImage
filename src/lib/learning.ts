@@ -25,6 +25,7 @@ export type LearningCard = {
   stage: number;
 };
 export type LearningMode = "recall" | "interview" | "synthesis" | "implementation";
+export type TutorRequest = { id: string; input: string; generateCards: boolean };
 export type LearningSession = {
   id: string;
   mode: LearningMode;
@@ -32,7 +33,8 @@ export type LearningSession = {
   turns: { input: string; answer: string }[];
   conversationId?: string;
   focus?: string;
-  pending?: { id: string; input: string; generateCards: boolean };
+  pending?: TutorRequest;
+  failed?: TutorRequest & { error: string };
   suggestions?: CardInput[];
   completedAt?: string;
   updatedAt: string;
@@ -52,7 +54,7 @@ export type LearningAction =
   | { type: "cards"; cards: CardInput[] }
   | { type: "deleteCard"; id: string }
   | { type: "grade"; id: string; grade: Grade }
-  | { type: "session"; session: LearningSession }
+  | { type: "sessionDetails"; id: string; updatedAt: string; suggestions: CardInput[]; finish?: boolean }
   | { type: "deleteSession"; id: string };
 
 export function emptyLearning(): LearningData {
@@ -125,16 +127,6 @@ export function mergePractice(data: LearningData, page: PracticePage): LearningD
     sessions: [...sessions.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) };
 }
 
-// An accepted model request is recoverable by GET after navigation. Never
-// recreate it just because the browser lost its polling connection.
-export function awaitingTutor(session: LearningSession, conversationId: string, id: string,
-  input: string, generateCards: boolean, focus?: string): LearningSession {
-  return { ...session, conversationId, focus, pending: { id, input, generateCards } };
-}
-
-export function withTutorReply(session: LearningSession, input: string, answer: string,
-  suggestions: CardInput[], now = Date.now()): LearningSession {
-  const { pending: _pending, ...saved } = session;
-  return { ...saved, turns: [...saved.turns, { input, answer }], updatedAt: new Date(now).toISOString(),
-    suggestions: suggestions.slice(0, 7) };
+export function normalizeQuestion(text: string) {
+  return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }

@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { StudyPack } from "./study";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { gradedCard, newCard, type LearningAction, type LearningCard, type PracticePage, type PracticeRecord } from "./learning";
+import { gradedCard, newCard, normalizeQuestion, type LearningAction, type LearningCard, type LearningSession, type PracticePage, type PracticeRecord } from "./learning";
+import type { LearningAiCard, LearningAiRequest, LearningAiRejection } from "./learning-ai";
 import { macserverRequest } from "./macserver-client";
 import { localPracticeDatabase } from "./store";
 
@@ -23,15 +24,8 @@ const action = z.discriminatedUnion("type", [
   }) }),
   z.strictObject({ type: z.literal("cards"), cards: z.array(card).min(1).max(7).refine(items => unique(items.map(c => c.id))) }),
   z.strictObject({ type: z.literal("grade"), id, grade: z.enum(["again", "hard", "good", "easy"]) }),
-  z.strictObject({ type: z.literal("session"), session: z.strictObject({
-    id, mode: z.enum(["recall", "interview", "synthesis", "implementation"]),
-    paperIds: z.array(paperId).min(1).max(12).refine(unique),
-    turns: z.array(z.strictObject({input: z.string().max(10000), answer: z.string().max(32000)})).max(100),
-    focus: z.string().max(1000).optional(),
-    pending: z.strictObject({id, input: z.string().max(10000), generateCards: z.boolean()}).optional(),
-    suggestions: z.array(card).max(7).optional(),
-    conversationId: id.optional(), updatedAt: z.iso.datetime(), completedAt: z.iso.datetime().optional(),
-  }) }),
+  z.strictObject({ type: z.literal("sessionDetails"), id, updatedAt: z.iso.datetime(),
+    suggestions: z.array(card).max(7), finish: z.boolean().optional() }),
   z.strictObject({ type: z.literal("deleteConcept"), id }),
   z.strictObject({ type: z.literal("deleteCard"), id }),
   z.strictObject({ type: z.literal("deleteSession"), id }),
@@ -48,6 +42,7 @@ export const learningOperation = z.discriminatedUnion("op", [
 export type LearningOperation = z.infer<typeof learningOperation>;
 type Result = PracticePage | { due: number } | { error: string; status: 400 | 409 };
 class InvalidChange extends Error {}
+class StaleSession extends Error {}
 const conflict = {error: "Practice changed in another tab. Reload to see the latest version.", status: 409} as const;
 const pageBudget = 1_000_000;
 
@@ -59,8 +54,83 @@ export class LearningDatabase {
       CREATE TABLE IF NOT EXISTS practice_items (
         kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, UNIQUE(kind,id)
       );
+      CREATE INDEX IF NOT EXISTS practice_pending ON practice_items(json_extract(data,'$.pending.id')) WHERE kind='session';
       CREATE INDEX IF NOT EXISTS practice_due ON practice_items(json_extract(data,'$.dueAt')) WHERE kind='card';
     `);
+  }
+
+  session(id: string): LearningSession | undefined {
+    return this.readSession("id", id);
+  }
+
+  pendingSession(id: string): LearningSession | undefined {
+    return this.readSession("json_extract(data,'$.pending.id')", id);
+  }
+
+  private readSession(key: "id" | "json_extract(data,'$.pending.id')", id: string): LearningSession | undefined {
+    const row = this.db.prepare(`SELECT data FROM practice_items WHERE kind='session' AND ${key}=?`).get(id);
+    return row && JSON.parse(String(row.data));
+  }
+
+  // Called inside the assistant transaction. A new session shares its first
+  // request ID, so an idempotent replay can never recreate a deleted session.
+  queueTutor(input: LearningAiRequest, conversationId: string, now: number): LearningAiRejection | null {
+    const existing = this.session(input.sessionId);
+    if (input.conversationId ? !existing || existing.conversationId !== input.conversationId ||
+      existing.updatedAt !== input.sessionUpdatedAt || existing.completedAt || existing.pending
+      : existing || input.sessionId !== input.id || input.sessionUpdatedAt) return conflict;
+    const session: LearningSession = existing ?? {
+      id: input.sessionId, mode: input.mode, paperIds: input.paperIds, turns: [], updatedAt: new Date(now).toISOString(),
+    };
+    const pending = { id: input.id, input: input.input, generateCards: input.generateCards };
+    const next = { ...session, conversationId, focus: input.focus, pending, failed: undefined };
+    // Allow room for the bounded reply, cards and JSON encoding in the history page.
+    if (next.turns.length >= 100 || Buffer.byteLength(JSON.stringify(next)) > pageBudget - 320_000)
+      return {status: 409, error: "This session is full. Start a new session."};
+    this.writeSession(next, now, existing?.updatedAt);
+    this.db.exec("UPDATE practice_version SET revision=revision+1 WHERE id=1");
+    return null;
+  }
+
+  // Never create a record here. Only a matching live pending request may advance it.
+  finishTutor(session: LearningSession, answer: string, cards: LearningAiCard[] | undefined, error: string | undefined, now: number) {
+    const { pending, ...rest } = session;
+    if (!pending) return;
+    const next = { ...rest, failed: error ? { ...pending, error } : undefined };
+    if (!error) {
+      const additions = this.suggestedCards(session, cards ?? []);
+      next.turns = [...rest.turns, { input: pending.input, answer: answer.slice(0, 32_000) }];
+      next.suggestions = [...(rest.suggestions ?? []), ...additions].slice(0, 7);
+      if (next.turns.length > 100 || Buffer.byteLength(JSON.stringify(next)) > pageBudget) {
+        next.turns = rest.turns;
+        next.suggestions = rest.suggestions;
+        next.failed = { ...pending, error: "This session is full. Start a new session." };
+      }
+    }
+    this.writeSession(next, now, session.updatedAt);
+    this.db.exec("UPDATE practice_version SET revision=revision+1 WHERE id=1");
+  }
+
+  private suggestedCards(session: LearningSession, cards: LearningAiCard[]) {
+    if (!cards.length) return [];
+    const depth = this.db.prepare("SELECT json_extract(data,'$.depth') AS depth FROM practice_items WHERE kind='depth' AND id=?");
+    const questions = this.db.prepare("SELECT json_extract(data,'$.question') AS question FROM practice_items WHERE kind='card'").all();
+    const seen = new Set([...questions.map(row => String(row.question)), ...(session.suggestions ?? []).map(card => card.question)].map(normalizeQuestion));
+    return cards.flatMap(card => {
+      const key = normalizeQuestion(card.question);
+      const level = depth.get(card.paperId)?.depth;
+      if (!level || level === "reference" || seen.has(key)) return [];
+      seen.add(key);
+      return [{ ...card, id: randomUUID(), conceptIds: [] }];
+    });
+  }
+
+  private writeSession(session: LearningSession, now: number, previous?: string): LearningSession {
+    const updatedAt = new Date(previous ? Math.max(now, Date.parse(previous) + 1) : now).toISOString();
+    const saved = { ...session, updatedAt };
+    if (previous) this.db.prepare("UPDATE practice_items SET data=? WHERE kind='session' AND id=?").run(JSON.stringify(saved), saved.id);
+    else this.db.prepare("INSERT INTO practice_items(kind,id,data) VALUES ('session',?,?)").run(saved.id, JSON.stringify(saved));
+    return saved;
   }
 
   execute(input: LearningOperation, now = Date.now()): Result {
@@ -112,6 +182,7 @@ export class LearningDatabase {
       return page;
     } catch (e) {
       this.db.exec("ROLLBACK");
+      if (e instanceof StaleSession) return conflict;
       if (e instanceof InvalidChange) return {status: 400, error: e.message};
       throw e;
     }
@@ -175,10 +246,19 @@ export class LearningDatabase {
         put({kind: "card", value: gradedCard(existing, change.grade, now)});
         break;
       }
-      case "session":
-        checkPapers(change.session.paperIds);
-        put({kind: "session", value: {...change.session, updatedAt: new Date(now).toISOString()}});
+      case "sessionDetails": {
+        const session = this.session(change.id);
+        if (!session || session.updatedAt !== change.updatedAt || change.finish && session.pending)
+          throw new StaleSession();
+        const next = { ...session, suggestions: change.suggestions };
+        if (change.finish) {
+          if (!session.turns.length) throw new InvalidChange("Wait for the tutor before finishing.");
+          next.completedAt ??= new Date(now).toISOString();
+          next.failed = undefined;
+        }
+        page.items.push({kind: "session", value: this.writeSession(next, now, session.updatedAt)});
         break;
+      }
       case "deleteCard":
       case "deleteSession":
       case "deleteConcept": {

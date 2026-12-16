@@ -6,6 +6,7 @@ import { z } from "zod";
 import { macserverRequest } from "./macserver-client";
 import { assistantTargetSchema, conversationAskSchema, isActiveTurn, publicTurn, type AssistantEvidence, type AssistantTarget, type Conversation, type StoredAssistantTurn } from "./assistant-model";
 import type { AppState } from "./types";
+import { LearningDatabase } from "./learning-storage";
 import {
   learningAiCapability, learningAiRequestSchema, learningEvidenceSchema, learningReply,
   type LearningAiRequest, type LearningAiRejection, type LearningAiResult, type LearningAiSubmission, type LearningContext, type LearningPaperEvidence,
@@ -29,19 +30,21 @@ export const assistantOperationSchema = z.discriminatedUnion("op", [
 ]);
 export type AssistantOperation = z.infer<typeof assistantOperationSchema>;
 
-function learningTarget(input:LearningAiRequest){
+function learningTarget(input:Pick<LearningAiRequest, "mode" | "paperIds">){
   return createHash("sha256").update(JSON.stringify([input.mode,[...input.paperIds].sort()])).digest("hex");
 }
 
 type StoredLearningTurn = Pick<StoredAssistantTurn, "id" | "conversationId" | "status" | "answer" | "createdAt" | "updatedAt" | "error" | "leaseToken" | "leaseUntil"> & {
   learning: true;
   // Keep the private data in the same field that older chat projections redact.
-  evidence: { input: LearningAiRequest; papers: LearningPaperEvidence[]; reply?: string; sources: [] };
+  evidence: { input: Omit<LearningAiRequest, "sessionId"> & { sessionId?: string }; papers: LearningPaperEvidence[]; reply?: string; sources: [] };
 };
 type StoredTurn = (StoredAssistantTurn & { learning?: never }) | StoredLearningTurn;
 
 /** The bridge owns transactions; no read/modify/write loop crosses the network. */
 export class AssistantDatabase {
+  private readonly practice: LearningDatabase;
+
   constructor(readonly db: DatabaseSync) {
     db.exec(`PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS assistant_conversations (id TEXT PRIMARY KEY, kind TEXT NOT NULL, target_id TEXT NOT NULL, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -50,6 +53,7 @@ export class AssistantDatabase {
       CREATE INDEX IF NOT EXISTS assistant_turns_conversation ON assistant_turns(conversation_id,created_at,id);
       CREATE INDEX IF NOT EXISTS assistant_turns_status ON assistant_turns(status);
       CREATE TABLE IF NOT EXISTS assistant_migrations (id TEXT PRIMARY KEY);`);
+    this.practice = new LearningDatabase(db);
     this.transaction(() => {
       if (db.prepare("SELECT id FROM assistant_migrations WHERE id='legacy-v1'").get()) return;
       const table=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='state'").get();
@@ -83,7 +87,16 @@ export class AssistantDatabase {
   private visible(turn:StoredAssistantTurn,now:number){return publicTurn(this.expired(turn,now)?this.failedExpiry(turn,now):turn);}
   private expire(now:number){
     const rows=this.db.prepare("SELECT data FROM assistant_turns WHERE status IN ('queued','running')").all() as {data:string}[];
-    for(const row of rows){const turn=JSON.parse(row.data) as StoredTurn;if(this.expired(turn,now))this.save(this.failedExpiry(turn,now));}
+    for(const row of rows){
+      const turn=JSON.parse(row.data) as StoredTurn;
+      if(this.expired(turn,now))this.finishExpired(turn,now);
+    }
+  }
+  private finishExpired<T extends StoredTurn>(turn:T,now:number):T{
+    const failed=this.failedExpiry(turn,now);
+    if(failed.learning)this.finishLearning(failed,now);
+    this.save(failed);
+    return failed;
   }
   /** Read-only readiness; never claims work or returns any stored content. */
   queueReadiness(now=Date.now()):{ready:boolean;recheckAt?:number}{
@@ -107,8 +120,8 @@ export class AssistantDatabase {
     const existing=this.get(input.id);
     if(existing){
       const original=existing.learning?existing.evidence.input:undefined;
-      if(original && (!input.conversationId || input.conversationId===existing.conversationId) &&
-        (!original.conversationId || input.conversationId===original.conversationId) &&
+      if(original && original.sessionId===input.sessionId && original.sessionUpdatedAt===input.sessionUpdatedAt &&
+        original.conversationId===input.conversationId &&
         original.input===input.input && original.generateCards===input.generateCards &&
         (original.focus||"")===(input.focus||"") && learningTarget(original)===learningTarget(input)){
         return {id:existing.id,conversationId:existing.conversationId};
@@ -128,9 +141,45 @@ export class AssistantDatabase {
   private learningResult(turn:StoredLearningTurn,now:number):LearningAiResult {
     const visible=this.expired(turn,now)?this.failedExpiry(turn,now):turn;
     const {status,error}=visible;
-    return {status,error,...learningReply(visible.evidence.reply||"",{
+    return {id:turn.id,conversationId:turn.conversationId,sessionId:turn.evidence.input.sessionId,status,error,...learningReply(visible.evidence.reply||"",{
       papers:turn.evidence.papers,generateCards:turn.evidence.input.generateCards,
     },status==="complete")};
+  }
+  private matchingPending(turn:StoredLearningTurn) {
+    const id=turn.evidence.input.sessionId;
+    const session=id ? this.practice.session(id) : this.practice.pendingSession(turn.id);
+    return session?.pending?.id===turn.id && session.conversationId===turn.conversationId && !session.completedAt
+      ? session : undefined;
+  }
+  private finishLearning(turn:StoredLearningTurn,now:number){
+    const result=this.learningResult(turn,now);
+    if(result.status==="complete" && !result.answer.trim()){
+      turn.status="failed";
+      turn.error="The tutor returned an empty response. You can ask again.";
+    }
+    const session=this.matchingPending(turn);
+    if(session)this.practice.finishTutor(session,result.answer,result.cards,turn.status==="complete" ? undefined
+      : turn.error || "The tutor could not finish. You can ask again.",now);
+  }
+  private getLearning(id:string,now:number){
+    const turn=this.get(id);
+    if(!turn?.learning)return null;
+    // Ordinarily the worker commits the terminal state. Reconcile expired work
+    // and legacy terminal rows even when no worker is connected.
+    if(this.expired(turn,now) || (!isActiveTurn(turn) && this.matchingPending(turn))){
+      return this.transaction(()=>{
+        const latest=this.get(id);
+        if(!latest?.learning)return null;
+        if(this.expired(latest,now))return this.learningResult(this.finishExpired(latest,now),now);
+        if(!isActiveTurn(latest)){
+          const status=latest.status;
+          this.finishLearning(latest,now);
+          if(latest.status!==status)this.save(latest);
+        }
+        return this.learningResult(latest,now);
+      });
+    }
+    return this.learningResult(turn,now);
   }
   private learningContext(turn:StoredLearningTurn,now:number):LearningContext {
     const {input,papers}=turn.evidence;
@@ -189,9 +238,7 @@ export class AssistantDatabase {
       return {conversation:{id:conversation.id,target:{kind:conversation.kind as AssistantTarget["kind"],id:conversation.target_id},title:conversation.title,createdAt:conversation.created_at,updatedAt:conversation.updated_at} satisfies Conversation,items:page.reverse().map(turn=>this.visible(turn,now)),nextCursor:more?page[0].id:null};
     }
     if(op.op==="learningCheck")return this.learningCheck(op.input,now);
-    if(op.op==="learningGet"){
-      const turn=this.get(op.id);return turn?.learning?this.learningResult(turn,now):null;
-    }
+    if(op.op==="learningGet")return this.getLearning(op.id,now);
     if(op.op==="source")return this.get(op.id)?.evidence?.sources.find(s=>s.id===op.sourceId)||null;
     if(op.op==="get"){const turn=this.get(op.id);return turn&&!turn.learning?this.visible(turn,now):null;}
     return this.transaction(()=>{
@@ -203,6 +250,8 @@ export class AssistantDatabase {
         if(evidence.length!==input.paperIds.length || evidence.some((paper,index)=>paper.paperId!==input.paperIds[index]))
           throw Error("Learning evidence does not match selected papers.");
         const conversationId=input.conversationId||randomUUID();
+        const rejected=this.practice.queueTutor(input,conversationId,now);
+        if(rejected)return rejected;
         this.db.prepare("INSERT OR IGNORE INTO assistant_conversations VALUES (?,?,?,?,?,?)")
           .run(conversationId,"learning",learningTarget(input),evidence[0].title.slice(0,80),at,at);
         this.save({id:input.id,conversationId,status:"queued",answer:"",createdAt:at,updatedAt:at,learning:true,evidence:{input,papers:evidence,sources:[]}});
@@ -246,7 +295,9 @@ export class AssistantDatabase {
         }
         if(isActiveTurn(turn))turn.leaseUntil=new Date(now+45000).toISOString();else{delete turn.leaseToken;delete turn.leaseUntil;}
       }
-      turn.updatedAt=at;this.save(turn);return {ok:true};
+      turn.updatedAt=at;
+      if(turn.learning && !isActiveTurn(turn))this.finishLearning(turn,now);
+      this.save(turn);return {ok:true};
     });
   }
 }

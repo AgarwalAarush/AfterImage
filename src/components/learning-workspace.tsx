@@ -1,4 +1,5 @@
 "use client";
+import type { PracticeSetup } from "@/lib/practice-selection";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { RotateCcw } from "lucide-react";
 import { dueCards, type LearningSession } from "@/lib/learning";
@@ -21,18 +22,25 @@ const TABS: { id: LearningTab; label: string }[] = [
 export function LearningWorkspace({ papers, initialPaperId, onOpenPaper, onDueChange }: {
   papers: Paper[]; initialPaperId?: string; onOpenPaper: (id: string) => void; onDueChange: (count: number) => void;
 }) {
-  const { data, loading, error, save, reload } = useLearning();
+  const { data, loading, error, save, reload, refresh, saveSession } = useLearning();
   const [tab, setTab] = useState<LearningTab>(initialPaperId ? "papers" : "today");
   const [visited, setVisited] = useState<Set<LearningTab>>(() => new Set([initialPaperId ? "papers" : "today"]));
   const [paperId, setPaperId] = useState<string | null>(initialPaperId ?? null);
   const [seenInitial, setSeenInitial] = useState(initialPaperId);
+  const [setup, setSetup] = useState<(PracticeSetup & { nonce: number }) | null>(null);
   const [resume, setResume] = useState<ResumeRequest | null>(null);
   const [conceptFocus, setConceptFocus] = useState<ConceptFocus | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const nonce = useRef(0);
   const tabs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  const go = (next: LearningTab) => { if (next !== tab) window.dispatchEvent(new Event("afterimage:stop-dictation")); setTab(next); setVisited(current => current.has(next) ? current : new Set(current).add(next)); };
+  const go = (next: LearningTab) => {
+    if (next === tab) return;
+    window.dispatchEvent(new Event("afterimage:stop-dictation"));
+    if (next === "history") void refresh();
+    setTab(next);
+    setVisited(current => current.has(next) ? current : new Set(current).add(next));
+  };
   // A new initialPaperId (e.g. the reader's CTA) opens that paper's explain-back directly.
   if (seenInitial !== initialPaperId) {
     setSeenInitial(initialPaperId);
@@ -48,12 +56,19 @@ export function LearningWorkspace({ papers, initialPaperId, onOpenPaper, onDueCh
   if (!opened && !loading && !error) setOpened(true);
   useEffect(() => { if (opened) report.current(due); }, [due, opened]);
 
+  const prepare = (options: PracticeSetup) => {
+    setSetup({ ...options, nonce: ++nonce.current });
+    setResume(null);
+    go("practice");
+    tabs.current.practice?.scrollIntoView({ block: "nearest" });
+  };
   const resumeSession = (session: LearningSession) => {
     setResume({ session, nonce: ++nonce.current });
     if (session.mode === "recall") setPaperId(session.paperIds[0] ?? null);
     go(session.mode === "recall" ? "papers" : "practice");
   };
   const openConcept = (id: string) => { setConceptFocus({ id, nonce: ++nonce.current }); go("concepts"); };
+  const newConcept = (paperId: string) => { setConceptFocus({ paperId, nonce: ++nonce.current }); go("concepts"); };
   const selectPaper = (id: string | null) => { setPaperId(id); if (id) setResume(null); };
 
   const keys = (event: KeyboardEvent) => {
@@ -86,13 +101,13 @@ export function LearningWorkspace({ papers, initialPaperId, onOpenPaper, onDueCh
     </div>
     {error && <div className={styles.notice} role="alert" data-kind="error"><p>{error}</p><button className="button small" onClick={reload}><RotateCcw size={13} /> Reload</button></div>}
     {visited.has("today") && <div role="tabpanel" id="learning-panel-today" aria-labelledby="learning-tab-today" hidden={tab !== "today"}>
-      <TodayPanel active={tab === "today"} data={data} papers={papers} save={save} onReload={reload} onOpenPaper={onOpenPaper} onOpenConcept={openConcept} onNavigate={go} /></div>}
+      <TodayPanel onPrepare={prepare} active={tab === "today"} data={data} papers={papers} save={save} onReload={reload} onOpenPaper={onOpenPaper} onOpenConcept={openConcept} onNavigate={go} /></div>}
     {visited.has("papers") && <div role="tabpanel" id="learning-panel-papers" aria-labelledby="learning-tab-papers" hidden={tab !== "papers"}>
-      <PapersPanel papers={papers} data={data} save={save} paperId={paperId} onSelect={selectPaper} resume={resume} onOpenPaper={onOpenPaper} /></div>}
+      <PapersPanel refresh={refresh} saveSession={saveSession} onOpenConcept={openConcept} onNewConcept={newConcept} papers={papers} data={data} save={save} paperId={paperId} onSelect={selectPaper} resume={resume} onOpenPaper={onOpenPaper} /></div>}
     {visited.has("practice") && <div role="tabpanel" id="learning-panel-practice" aria-labelledby="learning-tab-practice" hidden={tab !== "practice"}>
-      <PracticePanel papers={papers} data={data} save={save} resume={resume} onOpenPaper={onOpenPaper} /></div>}
+      <PracticePanel setup={setup} refresh={refresh} saveSession={saveSession} papers={papers} data={data} save={save} resume={resume} onOpenPaper={onOpenPaper} /></div>}
     {visited.has("concepts") && <div role="tabpanel" id="learning-panel-concepts" aria-labelledby="learning-tab-concepts" hidden={tab !== "concepts"}>
-      <ConceptsPanel data={data} papers={papers} save={save} focus={conceptFocus} onOpenPaper={onOpenPaper} /></div>}
+      <ConceptsPanel onPrepare={prepare} data={data} papers={papers} save={save} focus={conceptFocus} onOpenPaper={onOpenPaper} /></div>}
     {visited.has("history") && <div role="tabpanel" id="learning-panel-history" aria-labelledby="learning-tab-history" hidden={tab !== "history"}>
       <HistoryPanel data={data} papers={papers} save={save} onResume={resumeSession} /></div>}
   </div>;

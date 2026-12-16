@@ -23,23 +23,30 @@ test("practice HTTP API protects private content, validates writes and restores 
   const post = (data: unknown, origin = "https://example.test") => POST(new Request(url, {
     method: "POST", headers: {origin, "Content-Type": "application/json"}, body: JSON.stringify(data),
   }));
-  const action = {type: "session", session: {
+  const session = {
     id: randomUUID(), paperIds: ["2401.04088"], updatedAt: new Date().toISOString(), mode: "recall",
     turns: [{input: "Private explanation", answer: "Private correction"}],
-  }};
-  const body = {revision: 0, action};
+  };
+  const body = {revision: 0, action: { type: "sessionDetails", id: session.id, updatedAt: session.updatedAt, finish: true, suggestions: [] }};
   assert.equal((await get()).status, 401);
   assert.equal((await post(body)).status, 401);
   Object.assign(process.env, {NODE_ENV: "development"});
   assert.equal((await post(body, "https://elsewhere.test")).status, 403);
   assert.equal((await post({revision: 0, action: {type: "drop"}})).status, 400);
   assert.equal((await post({extra: "x".repeat(1_100_000)})).status, 413);
+  assert.equal((await post(body)).status, 409);
+  assert.equal((await post({revision: 0, action: {type: "session", session}})).status, 400);
+  // A session created by the previous release remains readable and editable.
+  const existing = new DatabaseSync(file);
+  existing.prepare("INSERT INTO practice_items VALUES ('session',?,?)").run(session.id, JSON.stringify(session));
+  existing.close();
   assert.equal((await post(body)).status, 200);
   assert.equal((await post(body)).status, 409);
   const full = await get();
   assert.equal(full.headers.get("cache-control"), "private, no-store");
   const page = await full.json();
-  assert.deepEqual(page.items[0].value.turns, action.session.turns);
+  assert.deepEqual(page.items[0].value.turns, session.turns);
+  assert.ok(page.items[0].value.completedAt);
   assert.deepEqual(await (await get("?summary=1")).json(), {due: 0});
   const library = await snapshot();
   assert.equal(library.version, 0);

@@ -6,12 +6,14 @@ import type { Paper } from "@/lib/types";
 import { paperDisplayTitle } from "./paper-card-copy";
 import { depthLabel, lastCovered, Pill, shortDate } from "./learning-common";
 import { DepthControl, RecallView } from "./learning-recall";
+import type { SessionStore } from "./use-learning";
 import type { ResumeRequest } from "./learning-session";
 import styles from "./learning.module.css";
 
 const ORDER: Record<Depth, number> = { master: 0, understand: 1, reference: 2 };
 
-export function PapersPanel({ papers, data, save, paperId, onSelect, resume, onOpenPaper }: {
+export function PapersPanel({ papers, data, save, paperId, onSelect, resume, onOpenPaper, onOpenConcept, onNewConcept, refresh, saveSession }: SessionStore & {
+  onOpenConcept: (id: string) => void; onNewConcept: (paperId: string) => void;
   papers: Paper[]; data: LearningData; save: (action: LearningAction) => Promise<boolean>; paperId: string | null;
   onSelect: (id: string | null) => void; resume: ResumeRequest | null; onOpenPaper: (id: string) => void;
 }) {
@@ -25,14 +27,15 @@ export function PapersPanel({ papers, data, save, paperId, onSelect, resume, onO
     const needle = query.trim().toLowerCase();
     return papers.map(paper => {
       const cards = data.cards.filter(c => c.paperId === paper.id);
-      return { paper, depth: data.depths[paper.id] ?? "reference" as Depth, cards: cards.length, due: cards.filter(c => Date.parse(c.dueAt) <= now).length };
-    }).filter(row => (filter === "all" || row.depth === filter) && (!needle || `${row.paper.title} ${row.paper.authors} ${row.paper.topics.join(" ")}`.toLowerCase().includes(needle)))
+      const concepts = data.concepts.filter(c => c.paperIds.includes(paper.id));
+      return { paper, concepts, depth: data.depths[paper.id] ?? "reference" as Depth, cards: cards.length, due: cards.filter(c => Date.parse(c.dueAt) <= now).length };
+    }).filter(row => (filter === "all" || row.depth === filter) && (!needle || `${row.paper.title} ${row.paper.authors} ${row.paper.topics.join(" ")} ${row.concepts.map(c => c.name).join(" ")}`.toLowerCase().includes(needle)))
       .sort((a, b) => ORDER[a.depth] - ORDER[b.depth] || a.paper.title.localeCompare(b.paper.title));
-  }, [papers, data.cards, data.depths, query, filter, now]);
+  }, [papers, data.cards, data.depths, data.concepts, query, filter, now]);
   const counts = useMemo(() => ({ all: papers.length, reference: 0, understand: 0, master: 0, ...Object.fromEntries((["reference", "understand", "master"] as Depth[]).map(d => [d, papers.filter(p => (data.depths[p.id] ?? "reference") === d).length])) }), [papers, data.depths]);
 
   const active = paperId ? papers.find(p => p.id === paperId) : undefined;
-  if (active) return <RecallView key={active.id} paper={active} data={data} save={save} resume={resume} onBack={() => onSelect(null)} onOpenPaper={onOpenPaper} />;
+  if (active) return <RecallView refresh={refresh} saveSession={saveSession} key={active.id} paper={active} data={data} save={save} resume={resume} onBack={() => onSelect(null)} onOpenPaper={onOpenPaper} />;
 
   const setDepth = async (id: string, depth: Depth) => {
     setBusy(id); setError("");
@@ -44,7 +47,7 @@ export function PapersPanel({ papers, data, save, paperId, onSelect, resume, onO
       <div><h2>Papers</h2><p className={styles.lede}>Decide how deeply you want to know each paper. Choose Understand or Master for card suggestions after recall.</p></div>
     </header>
     <div className={styles.toolbar}>
-      <label className={styles.search}><Search size={15} aria-hidden="true" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search your library" aria-label="Search papers" /></label>
+      <label className={styles.search}><Search size={15} aria-hidden="true" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Paper, author or concept" aria-label="Search papers" /></label>
       <div className={styles.filters} role="group" aria-label="Filter by depth">
         {(["all", "master", "understand", "reference"] as const).map(key => <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{key === "all" ? "All" : depthLabel(key)} <span>{counts[key]}</span></button>)}
       </div>
@@ -52,11 +55,13 @@ export function PapersPanel({ papers, data, save, paperId, onSelect, resume, onO
     {error && <p className={styles.fieldNote} role="alert">{error}</p>}
     {!papers.length ? <div className={styles.empty}><h3>No papers yet</h3><p>Save a paper to your library, then come back to explain it from memory.</p></div>
       : !rows.length ? <div className={styles.empty}><h3>No matches</h3><p>Try a different search or filter.</p></div>
-      : <ul className={styles.paperList}>{rows.map(({ paper, depth, cards, due }) => <li key={paper.id} className={styles.paperRow}>
+      : <ul className={styles.paperList}>{rows.map(({ paper, depth, cards, due, concepts }) => <li key={paper.id} className={styles.paperRow}>
         <div className={styles.paperMain}>
           <h3>{paperDisplayTitle(paper.title)}</h3>
           <p>{paper.authors} · {paper.year}</p>
           <div className={styles.paperMeta}>
+            {concepts.map(c => <button key={c.id} className={styles.conceptChip} onClick={() => onOpenConcept(c.id)}>{c.name}</button>)}
+            <button className="text-button" onClick={() => onNewConcept(paper.id)}>+ New concept</button>
             {cards > 0 ? <Pill kind={due ? "mid" : "neutral"}>{cards} card{cards === 1 ? "" : "s"}{due ? ` · ${due} due` : ""}</Pill> : depth !== "reference" ? <Pill kind="neutral">No cards yet</Pill> : null}
             <span>{covered.get(paper.id) ? `Explained ${shortDate(covered.get(paper.id)!)}` : depth === "reference" ? "" : "Not explained yet"}</span>
           </div>

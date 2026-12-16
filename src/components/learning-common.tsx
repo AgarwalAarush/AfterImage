@@ -103,10 +103,6 @@ export function cadenceDue(sessions: LearningSession[], mode: LearningMode, now 
   return last ? Math.ceil((Date.parse(last) + days * DAY - now) / DAY) : -1;
 }
 
-export function normalizeQuestion(text: string) {
-  return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-}
-
 export function Spinner({ label }: { label?: string }) {
   return <span className={styles.spinner} role="status"><span className={styles.dots} aria-hidden="true"><i /><i /><i /></span>{label && <span>{label}</span>}</span>;
 }

@@ -69,10 +69,19 @@ export function DictationField({ value, onChange, label, hint, placeholder, rows
   const [message, setMessage] = useState("");
   const recognition = useRef<Recognition | null>(null);
   const base = useRef("");
-  const finals = useRef("");
   const latest = useRef({ value, onChange, maxLength });
   useEffect(() => { latest.current = { value, onChange, maxLength }; });
 
+  // A delayed final transcript must never overwrite typing, a sent answer or
+  // another prompt. Invalidate the callbacks before asking the browser to stop.
+  const cancel = useCallback(() => {
+    const active = recognition.current;
+    if (!active) return;
+    recognition.current = null;
+    active.onresult = active.onend = active.onerror = null;
+    active.abort();
+    setListening(false);
+  }, []);
   const stop = useCallback(() => { recognition.current?.stop(); }, []);
   const begin = useCallback(() => {
     const Recognizer = recognitionConstructor();
@@ -82,18 +91,16 @@ export function DictationField({ value, onChange, label, hint, placeholder, rows
     next.interimResults = true;
     next.lang = navigator.language || "en-US";
     base.current = latest.current.value.replace(/\s+$/, "");
-    finals.current = "";
     setMessage("");
     next.onresult = event => {
-      let interim = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i];
-        const text = result[0].transcript;
-        if (result.isFinal) finals.current += finals.current && !/^\s/.test(text) ? ` ${text}` : text;
-        else interim += text;
+      if (recognition.current !== next) return;
+      // The browser supplies all results, including unchanged earlier segments.
+      // Rebuild instead of appending repeated interim/final events.
+      const segments: string[] = [];
+      for (let i = 0; i < event.results.length; i++) {
+        segments.push(event.results[i][0].transcript.trim());
       }
-      const spoken = `${finals.current}${interim && finals.current && !/^\s/.test(interim) ? " " : ""}${interim}`.trim();
-      const joined = [base.current, spoken].filter(Boolean).join(" ");
+      const joined = [base.current, ...segments].filter(Boolean).join(" ");
       const { onChange: change, maxLength: max } = latest.current;
       change(max ? joined.slice(0, max) : joined);
     };
@@ -105,12 +112,16 @@ export function DictationField({ value, onChange, label, hint, placeholder, rows
   }, []);
 
   useEffect(() => {
-    const hide = () => { if (document.hidden) recognition.current?.stop(); };
-    window.addEventListener("afterimage:stop-dictation", stop);
+    const hide = () => { if (document.hidden) cancel(); };
+    window.addEventListener("afterimage:stop-dictation", cancel);
     document.addEventListener("visibilitychange", hide);
-    return () => { window.removeEventListener("afterimage:stop-dictation", stop); document.removeEventListener("visibilitychange", hide); recognition.current?.abort(); recognition.current = null; };
-  }, []);
+    return () => { window.removeEventListener("afterimage:stop-dictation", cancel); document.removeEventListener("visibilitychange", hide); cancel(); };
+  }, [cancel]);
 
+  useEffect(() => {
+    // A composer is reused after Send. It must not continue listening.
+    if (!value && recognition.current) cancel();
+  }, [value, cancel]);
   const keys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (onSubmit && event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); onSubmit(); }
   };
@@ -124,7 +135,7 @@ export function DictationField({ value, onChange, label, hint, placeholder, rows
     {label && <label htmlFor={id} className={styles.fieldLabel}>{label}{hint && <small>{hint}</small>}</label>}
     <div className={styles.well} data-listening={listening || undefined}>
       <textarea id={id} ref={inputRef} rows={rows} value={value} maxLength={maxLength} placeholder={placeholder} autoFocus={autoFocus} onKeyDown={keys}
-        onChange={event => { if (listening) stop(); onChange(event.target.value); }} />
+        onChange={event => { if (listening) cancel(); onChange(event.target.value); }} />
       <div className={styles.wellBar}>
         {listening ? <span className={styles.listening} role="status"><i aria-hidden="true" /> Listening. Press stop or just type.</span>
           : <span className={styles.count}>{count}</span>}

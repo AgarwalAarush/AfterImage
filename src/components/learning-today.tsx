@@ -1,4 +1,5 @@
 "use client";
+import type { PracticeSetup } from "@/lib/practice-selection";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRight, CheckCircle2, Clock, ExternalLink, RotateCcw, Trash2 } from "lucide-react";
 import { dueCards, retention, type Grade, type LearningAction, type LearningCard, type LearningData } from "@/lib/learning";
@@ -18,8 +19,8 @@ type Tally = Record<Grade, number>;
 type Run = { queue: string[]; index: number; revealed: boolean; tally: Tally; };
 const emptyTally = (): Tally => ({ again: 0, hard: 0, good: 0, easy: 0 });
 
-export function TodayPanel({ active, data, papers, save, onReload, onOpenPaper, onOpenConcept, onNavigate }: {
-  active: boolean; data: LearningData; papers: Paper[]; save: (action: LearningAction) => Promise<boolean>; onReload: () => void;
+export function TodayPanel({ onPrepare, active, data, papers, save, onReload, onOpenPaper, onOpenConcept, onNavigate }: {
+  onPrepare: (options: PracticeSetup) => void; active: boolean; data: LearningData; papers: Paper[]; save: (action: LearningAction) => Promise<boolean>; onReload: () => void;
   onOpenPaper: (id: string) => void; onOpenConcept: (id: string) => void; onNavigate: (tab: LearningTab) => void;
 }) {
   const [run, setRun] = useState<Run | null>(null);
@@ -36,10 +37,10 @@ export function TodayPanel({ active, data, papers, save, onReload, onOpenPaper, 
     if (run && queued && !card) setRun({ ...run, index: run.index + 1, revealed: false });
   }, [run, queued, card]);
 
-  const start = () => {
-    const queue = due.slice(0, SESSION_LIMIT).map(c => c.id);
+  const start = useCallback(() => {
+    const queue = dueCards(data).slice(0, SESSION_LIMIT).map(c => c.id);
     setError(""); setRun({ queue, index: 0, revealed: false, tally: emptyTally() });
-  };
+  }, [data]);
   const reveal = useCallback(() => setRun(r => r && !r.revealed ? { ...r, revealed: true } : r), []);
   const grade = useCallback(async (g: Grade) => {
     if (!run || !run.revealed || busy || !queued) return;
@@ -64,17 +65,21 @@ export function TodayPanel({ active, data, papers, save, onReload, onOpenPaper, 
   };
 
   useEffect(() => {
-    if (!active || !run || !card) return;
+    if (!active || (run ? !card : !due.length)) return;
     const handler = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (event.metaKey || event.ctrlKey || event.altKey || target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (event.repeat || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || target?.closest("input, textarea, select, [contenteditable='true']")) return;
       const onButton = Boolean(target?.closest("button, a"));
+      if (!run) {
+        if (event.key === " " && !onButton) { event.preventDefault(); start(); }
+        return;
+      }
       if ((event.key === " " || event.key === "Enter") && !onButton) { event.preventDefault(); reveal(); }
       else if (/^[1-4]$/.test(event.key) && run.revealed) { event.preventDefault(); void grade(GRADES[Number(event.key) - 1].key); }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [active, run, card, reveal, grade]);
+  }, [active, run, card, due.length, start, reveal, grade]);
 
   if (run && card) return <ReviewCard card={card} run={run} busy={busy} error={error} papers={paperMap} data={data}
     onReveal={reveal} onGrade={g => void grade(g)} onRemove={() => void remove()} onReload={onReload} onLeave={() => setRun(null)} onOpenPaper={onOpenPaper} onOpenConcept={onOpenConcept} />;
@@ -84,7 +89,7 @@ export function TodayPanel({ active, data, papers, save, onReload, onOpenPaper, 
   const next = data.cards.filter(c => Date.parse(c.dueAt) > Date.now()).map(c => c.dueAt).sort()[0];
   const byPaper = [...due.reduce((m, c) => m.set(c.paperId, (m.get(c.paperId) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 4);
   const interviewDue = cadenceDue(data.sessions, "interview"), synthesisDue = cadenceDue(data.sessions, "synthesis");
-  const unexplained = papers.filter(p => (data.depths[p.id] ?? "reference") !== "reference" && !data.sessions.some(s => s.mode === "recall" && s.paperIds[0] === p.id)).length;
+  const unexplained = papers.filter(p => (data.depths[p.id] ?? "reference") !== "reference" && !data.sessions.some(s => s.mode === "recall" && s.turns.length && s.paperIds[0] === p.id)).length;
   const average = meanRetention(data.cards);
 
   return <div className={styles.todayGrid}>
@@ -109,10 +114,10 @@ export function TodayPanel({ active, data, papers, save, onReload, onOpenPaper, 
     </section>
     <aside className={styles.stack}>
       <section className={styles.card}>
-        <h3>This week</h3>
+        <h3>Review schedule</h3>
         <ul className={styles.cadence}>
-          <CadenceRow label="Technical interview" detail={MODES.interview.cadence} due={interviewDue} onClick={() => onNavigate("practice")} />
-          <CadenceRow label="Monthly synthesis" detail={MODES.synthesis.cadence} due={synthesisDue} onClick={() => onNavigate("practice")} />
+          <CadenceRow label="Technical interview" detail={MODES.interview.cadence} due={interviewDue} onClick={() => onPrepare({mode:"interview"})} />
+          <CadenceRow label="Monthly synthesis" detail={MODES.synthesis.cadence} due={synthesisDue} onClick={() => onPrepare({mode:"synthesis"})} />
           {unexplained > 0 && <li><button onClick={() => onNavigate("papers")}><span><b>{unexplained}</b> paper{unexplained === 1 ? "" : "s"} not explained back yet</span><ArrowRight size={14} /></button></li>}
         </ul>
       </section>

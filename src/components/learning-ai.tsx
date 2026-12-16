@@ -1,29 +1,30 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clientRequest } from "@/lib/client-request";
-import { awaitingTutor, withTutorReply, type CardInput } from "@/lib/learning";
-import type { LearningAction, LearningData, LearningSession } from "@/lib/learning";
-import { normalizeQuestion } from "./learning-common";
+import { lookupTutor, submitTutor } from "@/lib/learning-client";
+import type { CardInput, LearningAction, LearningData, LearningSession, TutorRequest } from "@/lib/learning";
+import type { LearningAiRequest, LearningAiResult } from "@/lib/learning-ai";
+import type { SessionStore } from "./use-learning";
 
 type SaveFn = (action: LearningAction) => Promise<boolean>;
+type SessionDetails = Extract<LearningAction, {type: "sessionDetails"}>;
 type SendOptions = { generateCards?: boolean };
-type ServerCard = { paperId: string; question: string; answer: string; sourceId: string };
-type Poll = { status: "queued" | "running" | "complete" | "failed" | "cancelled"; answer: string; error?: string; cards?: ServerCard[] };
 
-/** One tutor request in flight. `retry` says whether retrying may reuse the request ID (uncertain delivery). */
 export type Run = {
   id: string; input: string; answer: string; options: SendOptions;
-  phase: "sending" | "waiting" | "failed" | "stalled"; status?: Poll["status"];
-  error?: string; retry?: "same" | "new"; conversationId?: string;
+  phase: "sending" | "waiting" | "failed" | "stalled"; status?: LearningAiResult["status"];
+  error?: string; retry?: "same" | "new"; conversationId?: string; request?: LearningAiRequest;
 };
 export type Proposal = { id: string; paperId: string; question: string; answer: string; sourceId: string; conceptIds: string[]; state: "open" | "saving" | "error"; error?: string };
 
 function savedSuggestions(proposals: Proposal[]): CardInput[] {
   return proposals.filter(p => p.question.trim() && p.answer.trim()).map(({id, paperId, conceptIds, question, answer, sourceId}) =>
-    ({id, paperId, conceptIds, question, answer, sourceId}));
+    ({id, paperId, conceptIds, question: question.trim(), answer: answer.trim(), sourceId}));
 }
 
-const JSON_HEADERS = { "Content-Type": "application/json" };
+function fromRequest(request: TutorRequest, options: Partial<Run>): Run {
+  return { id: request.id, input: request.input, answer: "", options: {generateCards: request.generateCards}, phase: "waiting", ...options };
+}
+
 const MAX_WAIT = 12 * 60_000;
 
 const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
@@ -32,24 +33,20 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
   signal.addEventListener("abort", done);
 });
 
-/**
- * Multi-turn tutor conversation over /api/learning/ai. A request is posted once; uncertain delivery is never
- * replayed automatically. The user decides to retry, and the same request ID keeps that retry idempotent.
- */
-export function useConversation({ data, save }: { data: LearningData; save: SaveFn }) {
+export function useConversation({ data, save, refresh, saveSession }: SessionStore & { data: LearningData; save: SaveFn }) {
   const [session, setSessionState] = useState<LearningSession | null>(null);
   const [run, setRunState] = useState<Run | null>(null);
   const [proposals, setProposalsState] = useState<Proposal[]>([]);
   const [added, setAdded] = useState(0);
+  const [savingDetails, setSavingDetails] = useState(false);
   const [saveError, setSaveError] = useState("");
   const sessionRef = useRef<LearningSession | null>(null);
   const runRef = useRef<Run | null>(null);
   const proposalsRef = useRef<Proposal[]>([]);
-  const focus = useRef<string | undefined>(undefined);
   const control = useRef<AbortController | null>(null);
+  const unsaved = useRef<SessionDetails | null>(null);
   const dataRef = useRef(data);
-  const saveRef = useRef(save);
-  useEffect(() => { dataRef.current = data; saveRef.current = save; });
+  useEffect(() => { dataRef.current = data; }, [data]);
 
   const setSession = useCallback((next: LearningSession | null) => { sessionRef.current = next; setSessionState(next); }, []);
   const setRun = useCallback((next: Run | null) => { runRef.current = next; setRunState(next); }, []);
@@ -58,26 +55,19 @@ export function useConversation({ data, save }: { data: LearningData; save: Save
     setProposalsState(proposalsRef.current);
   }, []);
 
-  const persist = useCallback(async (next: LearningSession) => {
-    const ok = await saveRef.current({ type: "session", session: next });
-    setSaveError(ok ? "" : "This is on screen but couldn't be saved to your history yet.");
-    return ok;
-  }, []);
+  const adopt = useCallback((next: LearningSession | null, source: LearningData, keepEdits = false) => {
+    setSession(next);
+    const saved = new Set(source.cards.map(card => card.id));
+    const concepts = new Set(source.concepts.map(concept => concept.id));
+    setProposals(list => (next?.suggestions ?? []).flatMap(card => {
+      if (!card.sourceId || saved.has(card.id)) return [];
+      const edited = keepEdits && list.find(proposal => proposal.id === card.id);
+      const proposal = edited || {...card, sourceId: card.sourceId, state: "open" as const};
+      return [{...proposal, conceptIds: proposal.conceptIds.filter(id => concepts.has(id))}];
+    }));
+  }, [setProposals, setSession]);
 
-  const propose = useCallback((cards: ServerCard[] | undefined, within: LearningSession) => {
-    if (!cards?.length) return;
-    const { depths, cards: existing } = dataRef.current;
-    const seen = new Set([...existing.map(card => normalizeQuestion(card.question)), ...proposalsRef.current.map(p => normalizeQuestion(p.question))]);
-    const fresh = cards.filter(card => {
-      const key = normalizeQuestion(card.question);
-      if (!within.paperIds.includes(card.paperId) || (depths[card.paperId] ?? "reference") === "reference" || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }).map((card): Proposal => ({ id: crypto.randomUUID(), ...card, conceptIds: [], state: "open" }));
-    if (fresh.length) setProposals(list => [...list, ...fresh]);
-  }, [setProposals]);
-
-  const execute = useCallback(async (initial: Run) => {
+  const execute = useCallback(async (initial: Run, checkFirst = false) => {
     const base = sessionRef.current;
     if (!base) return;
     control.current?.abort();
@@ -85,123 +75,165 @@ export function useConversation({ data, save }: { data: LearningData; save: Save
     control.current = ctrl;
     let current = initial;
     const update = (patch: Partial<Run>) => {
-      if (ctrl.signal.aborted) return;
       current = { ...current, ...patch };
-      setRun(current);
+      if (!ctrl.signal.aborted) setRun(current);
     };
-    let conversationId = current.conversationId;
-    update({ phase: conversationId ? "waiting" : "sending", error: undefined });
-    if (!conversationId) {
-      try {
-        const body = {
-          id: current.id, mode: base.mode, paperIds: base.paperIds, input: current.input,
-          ...(base.conversationId ? { conversationId: base.conversationId } : {}),
-          generateCards: Boolean(current.options.generateCards),
-          ...(focus.current ? { focus: focus.current } : {}),
-        };
-        const response = await clientRequest("/api/learning/ai", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body), signal: ctrl.signal });
-        const payload = await response.json().catch(() => ({})) as { conversationId?: string; error?: string };
-        if (!response.ok || typeof payload.conversationId !== "string") {
-          return update({ phase: "failed", error: payload.error || "The tutor couldn't take this request.", retry: response.status >= 500 ? "same" : "new" });
+    const reconcile = (source: LearningData) => {
+      const saved = source.sessions.find(session => session.id === base.id) ?? null;
+      adopt(saved, source, true);
+      if (saved?.pending && saved.conversationId) {
+        if (saved.pending.id !== current.id) {
+          current = fromRequest(saved.pending, {conversationId: saved.conversationId});
+          setRun(current);
         }
-        conversationId = payload.conversationId;
-      } catch (error) {
-        return update({ phase: "failed", error: (error as Error).message || "The connection was interrupted.", retry: "same" });
+        return true;
+      }
+      setRun(saved?.failed ? fromRequest(saved.failed, {phase: "failed", retry: "new", error: saved.failed.error}) : null);
+      return false;
+    };
+
+    update({phase: current.conversationId ? "waiting" : "sending", error: undefined});
+    if (!current.conversationId && current.request) {
+      // Keep the submission and History refresh alive if the user leaves this panel.
+      const result = await submitTutor(current.request, checkFirst);
+      if (!("conversationId" in result)) {
+        if (result.retry === "new" && base.conversationId) {
+          const fresh = await refresh();
+          if (!ctrl.signal.aborted && fresh) {
+            const latest = fresh.sessions.find(s => s.id === base.id) ?? null;
+            adopt(latest, fresh, true);
+            if (!latest || latest.completedAt) { setRun(null); return; }
+          }
+        }
+        return update({phase: "failed", ...result});
+      } else {
+        const fresh = await refresh();
+        if (ctrl.signal.aborted) return;
+        update({phase: "waiting", conversationId: result.conversationId, retry: undefined});
+        if (fresh && !reconcile(fresh)) return;
       }
     }
-    if (ctrl.signal.aborted) return;
-    if (base.pending?.id !== current.id) {
-      const pending = awaitingTutor(base, conversationId, current.id, current.input, !!current.options.generateCards, focus.current);
-      setSession(pending);
-      void persist(pending);
-    }
-    update({ phase: "waiting", conversationId });
-
     const started = Date.now();
     let delay = 1200, failures = 0;
     while (!ctrl.signal.aborted) {
       await wait(delay, ctrl.signal);
       if (ctrl.signal.aborted) return;
       try {
-        const response = await clientRequest(`/api/learning/ai?id=${current.id}`, { signal: ctrl.signal });
-        const body = await response.json().catch(() => ({})) as Partial<Poll> & { error?: string };
-        if (!response.ok || !body.status) throw new Error(body.error || "Couldn't read the tutor's progress.");
+        const progress = await lookupTutor(current.id, ctrl.signal);
+        if (!progress || progress.status === "complete" || progress.status === "failed" || progress.status === "cancelled") {
+          const fresh = await refresh();
+          if (ctrl.signal.aborted) return;
+          if (!fresh) throw new Error("Couldn't refresh your practice history.");
+          if (!reconcile(fresh)) return;
+          if (fresh.sessions.find(s => s.id === base.id)?.pending?.id === progress?.id || !progress)
+            throw new Error("Couldn't reconcile this request. Check again.");
+        } else {
+          update({status: progress.status, answer: progress.answer});
+        }
         failures = 0;
-        if (body.status === "complete") {
-          const latest = sessionRef.current;
-          if (ctrl.signal.aborted || !latest) return;
-          if (!body.answer?.trim()) return update({ phase: "failed", error: "The tutor returned an empty response.", retry: "new" });
-          propose(body.cards, latest);
-          const next = withTutorReply(latest, current.input, body.answer, savedSuggestions(proposalsRef.current));
-          setSession(next);
-          setRun(null);
-          void persist(next);
-          return;
-        }
-        if (body.status === "failed" || body.status === "cancelled") {
-          return update({ phase: "failed", status: body.status, answer: "", error: body.error || (body.status === "cancelled" ? "This request was cancelled." : "The tutor couldn't finish this response."), retry: "new" });
-        }
-        update({ status: body.status, answer: body.answer ?? "" });
       } catch (error) {
         if (ctrl.signal.aborted) return;
-        if (++failures >= 4) return update({ phase: "stalled", error: (error as Error).message });
+        if (++failures >= 4) return update({phase: "stalled", error: (error as Error).message});
       }
-      if (Date.now() - started > MAX_WAIT) return update({ phase: "stalled", error: "The tutor is taking unusually long." });
+      if (Date.now() - started > MAX_WAIT) return update({phase: "stalled", error: "The tutor is taking unusually long."});
       delay = Math.min(4000, Math.round(delay * 1.25));
     }
-  }, [persist, propose, setRun, setSession]);
+  }, [adopt, refresh, setRun]);
 
   const begin = useCallback((next: LearningSession | null, options?: { focus?: string }) => {
     control.current?.abort();
-    focus.current = options?.focus?.trim() || next?.focus;
-    setSession(next);
+    adopt(next && options ? {...next, focus: options.focus?.trim() || undefined} : next, dataRef.current);
     setRun(null);
+    unsaved.current = null;
+    setSavingDetails(false);
     setSaveError("");
     setAdded(0);
-    const saved = new Set(dataRef.current.cards.map(card => card.id));
-    const concepts = new Set(dataRef.current.concepts.map(c => c.id));
-    setProposals(() => (next?.suggestions ?? []).flatMap(card => card.sourceId && !saved.has(card.id)
-      ? [{...card, sourceId: card.sourceId, conceptIds: card.conceptIds.filter(id => concepts.has(id)), state: "open" as const}] : []));
-    // An acknowledged submission resumes by ID. Do not post the answer twice.
     if (next?.pending && next.conversationId) {
-      const {id, input, generateCards} = next.pending;
-      void execute({id, input, answer: "", options: {generateCards}, phase: "waiting", conversationId: next.conversationId});
+      void execute(fromRequest(next.pending, {conversationId: next.conversationId}));
+    } else if (next?.failed) {
+      setRun(fromRequest(next.failed, {phase: "failed", retry: "new", error: next.failed.error}));
     }
-  }, [execute, setProposals, setRun, setSession]);
+  }, [adopt, execute, setRun]);
 
   const send = useCallback((input: string, options: SendOptions = {}) => {
-    if (!sessionRef.current || (runRef.current && runRef.current.phase !== "failed")) return;
-    void execute({ id: crypto.randomUUID(), input: input.trim(), answer: "", options, phase: "sending" });
+    const base = sessionRef.current;
+    const current = runRef.current;
+    if (!base || base.completedAt || base.pending || current && (current.phase !== "failed" || current.retry === "same")) return;
+    const request = {
+      id: base.conversationId ? crypto.randomUUID() : base.id,
+      sessionId: base.id, mode: base.mode, paperIds: base.paperIds, input: input.trim(), focus: base.focus,
+      generateCards: Boolean(options.generateCards), conversationId: base.conversationId,
+      sessionUpdatedAt: base.conversationId ? base.updatedAt : undefined,
+    };
+    void execute(fromRequest(request, {request, phase: "sending"}));
   }, [execute]);
 
-  /** Deliberate retry. Uncertain delivery reuses the request ID so the server can de-duplicate it. */
-  const retry = useCallback(() => {
+  const retry = useCallback(async () => {
     const failed = runRef.current;
-    if (!failed || failed.phase !== "failed") return;
-    void execute(failed.retry === "same" ? { ...failed, answer: "" } : { ...failed, id: crypto.randomUUID(), answer: "", conversationId: undefined, status: undefined });
-  }, [execute]);
+    const base = sessionRef.current;
+    if (!failed || failed.phase !== "failed" || !base) return;
+    if (failed.retry === "same") { void execute(failed, true); return; }
+    if (base.pending) {
+      const fresh = await refresh();
+      if (!fresh || runRef.current !== failed || sessionRef.current?.id !== base.id) return;
+      const latest = fresh.sessions.find(s => s.id === base.id) ?? null;
+      adopt(latest, fresh, true);
+      if (!latest || latest.completedAt) { setRun(null); return; }
+      if (latest.pending) return;
+    }
+    send(failed.input, failed.options);
+  }, [adopt, execute, refresh, send, setRun]);
   const recheck = useCallback(() => { if (runRef.current?.phase === "stalled") void execute(runRef.current); }, [execute]);
-  const dismissRun = useCallback(() => { control.current?.abort(); setRun(null); }, [setRun]);
+
+  const persist = useCallback(async (action: SessionDetails) => {
+    unsaved.current = action;
+    setSavingDetails(true);
+    const saved = await saveSession(action);
+    if (unsaved.current !== action || sessionRef.current?.id !== action.id) return !!saved;
+    setSavingDetails(false);
+    if (saved) {
+      if (sessionRef.current.updatedAt === action.updatedAt) setSession(saved);
+      unsaved.current = null;
+    }
+    setSaveError(saved ? "" : "Couldn't confirm the changes to this session.");
+    return !!saved;
+  }, [saveSession, setSession]);
 
   const complete = useCallback(async () => {
     const latest = sessionRef.current;
-    if (!latest?.turns.length) return false;
-    const now = new Date().toISOString();
-    const next = { ...latest, pending: undefined, completedAt: now, updatedAt: now, suggestions: savedSuggestions(proposalsRef.current) };
-    if (!await persist(next)) return false;
-    if (sessionRef.current?.id === next.id) setSession(next);
-    return true;
-  }, [persist, setSession]);
-  const retrySave = useCallback(() => { if (sessionRef.current?.turns.length) void persist(sessionRef.current); }, [persist]);
+    if (!latest?.turns.length || latest.pending || runRef.current?.retry === "same") return false;
+    const ok = await persist({type: "sessionDetails", id: latest.id, updatedAt: latest.updatedAt, suggestions: savedSuggestions(proposalsRef.current), finish: true});
+    if (ok && sessionRef.current?.id === latest.id) setRun(null);
+    return ok;
+  }, [persist, setRun]);
+
+  const retrySave = useCallback(async () => {
+    const attempt = unsaved.current;
+    if (!attempt) return;
+    const fresh = await refresh();
+    if (!fresh || unsaved.current !== attempt || sessionRef.current?.id !== attempt.id) return;
+    const latest = fresh.sessions.find(s => s.id === attempt.id) ?? null;
+    if (latest?.updatedAt === attempt.updatedAt) { await persist(attempt); return; }
+    adopt(latest, fresh);
+    unsaved.current = null;
+    const suggestions = latest?.suggestions ?? [];
+    const applied = latest && (!attempt.finish || latest.completedAt) && suggestions.length === attempt.suggestions.length
+      && suggestions.every((card, index) => {
+        const intended = attempt.suggestions[index];
+        return card.id === intended.id && card.question === intended.question && card.answer === intended.answer
+          && card.paperId === intended.paperId && card.sourceId === intended.sourceId
+          && JSON.stringify(card.conceptIds) === JSON.stringify(intended.conceptIds);
+      });
+    setSaveError(applied || !latest ? "" : "The session changed. Review the latest version before editing again.");
+    if (latest?.completedAt || !latest) setRun(null);
+  }, [adopt, persist, refresh, setRun]);
 
   const edit = useCallback((id: string, patch: Partial<Pick<Proposal, "question" | "answer" | "conceptIds">>) =>
     setProposals(list => list.map(p => p.id === id ? { ...p, ...patch, state: p.state === "error" ? "open" : p.state } : p)), [setProposals]);
   const rememberSuggestions = useCallback(() => {
-    if (!sessionRef.current) return;
-    const next = {...sessionRef.current, suggestions: savedSuggestions(proposalsRef.current)};
-    setSession(next);
-    void persist(next);
-  }, [persist, setSession]);
+    const latest = sessionRef.current;
+    if (latest) void persist({type: "sessionDetails", id: latest.id, updatedAt: latest.updatedAt, suggestions: savedSuggestions(proposalsRef.current)});
+  }, [persist]);
   const dismiss = useCallback((id: string) => {
     setProposals(list => list.filter(p => p.id !== id));
     rememberSuggestions();
@@ -212,17 +244,20 @@ export function useConversation({ data, save }: { data: LearningData; save: Save
     const sessionId = sessionRef.current?.id;
     const keys = new Set(chosen.map(p => p.id));
     setProposals(list => list.map(p => keys.has(p.id) ? { ...p, state: "saving", error: undefined } : p));
-    const ok = await saveRef.current({ type: "cards", cards: chosen.map(p => ({
-      id: p.id, paperId: p.paperId, conceptIds: p.conceptIds, question: p.question.trim(), answer: p.answer.trim(), sourceId: p.sourceId,
-    })) });
+    const ok = await save({type: "cards", cards: savedSuggestions(chosen)});
     if (sessionRef.current?.id !== sessionId) return ok;
     if (ok) setAdded(count => count + chosen.length);
     setProposals(list => ok ? list.filter(p => !keys.has(p.id)) : list.map(p => keys.has(p.id) ? { ...p, state: "error", error: "Couldn't save. Try again." } : p));
     if (ok) rememberSuggestions();
     return ok;
-  }, [rememberSuggestions, setProposals]);
+  }, [rememberSuggestions, save, setProposals]);
 
-  useEffect(() => () => control.current?.abort(), []);
-  return { session, run, proposals, added, saveError, begin, send, retry, recheck, dismissRun, complete, retrySave, edit, dismiss, accept };
+  useEffect(() => {
+    const current = runRef.current;
+    if (control.current?.signal.aborted && current?.conversationId && current.phase === "waiting") void execute(current);
+    return () => control.current?.abort();
+  }, [execute]);
+  const saving = savingDetails || proposals.some(p => p.state === "saving");
+  return { session, run, proposals, added, saving, saveError, canRetrySave: Boolean(unsaved.current), begin, send, retry, recheck, complete, retrySave, edit, dismiss, accept };
 }
 export type Conversation = ReturnType<typeof useConversation>;

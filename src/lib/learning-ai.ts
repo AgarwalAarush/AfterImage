@@ -7,6 +7,8 @@ const sourceIdSchema = z.string().min(1).max(160);
 const arxivIdSchema = z.string().regex(/^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d+)?$/);
 export const learningAiRequestSchema = z.strictObject({
   id: z.string().uuid(),
+  sessionId: z.string().uuid(),
+  sessionUpdatedAt: z.iso.datetime().optional(),
   mode: z.enum(["recall", "interview", "synthesis", "implementation"]),
   paperIds: z.array(paperIdSchema).min(1).max(12),
   input: z.string().trim().max(10_000),
@@ -20,7 +22,7 @@ export const learningAiRequestSchema = z.strictObject({
 export type LearningAiRequest = z.infer<typeof learningAiRequestSchema>;
 export type LearningAiSubmission = { id: string; conversationId: string };
 export type LearningAiCard = { paperId: string; question: string; answer: string; sourceId: string };
-export type LearningAiResult = Pick<AssistantTurn, "status" | "answer" | "error"> & { cards?: LearningAiCard[] };
+export type LearningAiResult = LearningAiSubmission & Pick<AssistantTurn, "status" | "answer" | "error"> & { sessionId?: string; cards?: LearningAiCard[] };
 export type LearningAiRejection = { error: string; status: 404 | 409 | 429 };
 
 export function canonicalLearningSource(url: string, arxivId: string) {
