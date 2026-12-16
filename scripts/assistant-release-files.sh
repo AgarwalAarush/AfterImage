@@ -1,0 +1,80 @@
+# Sourced by the assistant installers; defines the fixed public source allowlist.
+# BRIDGE_FILES is every file the root-owned storage bridge (and its release check) can import,
+# plus the backup tool it runs. WORKER_FILES is every file the assistant worker can import.
+# tests/assistant-release-scripts.test.ts fails when either list drifts from the real
+# transitive imports, and scripts/verify-release-manifest.py re-proves the staged tree.
+BRIDGE_ENTRIES=(scripts/storage-server.ts scripts/assistant-wake-server.ts scripts/check-assistant-release.ts)
+WORKER_ENTRIES=(worker/assistant.ts)
+BRIDGE_FILES=(
+  scripts/backup-sqlite.mjs
+  scripts/assistant-wake-server.ts
+  scripts/check-assistant-release.ts
+  scripts/storage-server.ts
+  src/lib/assistant-model.ts
+  src/lib/assistant-storage.ts
+  src/lib/assistant.ts
+  src/lib/backend-auth.ts
+  src/lib/catalog.ts
+  src/lib/diagram-text.ts
+  src/lib/documents.ts
+  src/lib/identity.ts
+  src/lib/interest-suggestions.ts
+  src/lib/learning-ai.ts
+  src/lib/learning-storage.ts
+  src/lib/learning.ts
+  src/lib/macserver-client.ts
+  src/lib/preferences.ts
+  src/lib/public-state.ts
+  src/lib/recommendations.ts
+  src/lib/scene-allocation-svg.ts
+  src/lib/scene-buckets-svg.ts
+  src/lib/scene-glyph-svg.ts
+  src/lib/scene-glyphs.ts
+  src/lib/scene-illustration-svg.ts
+  src/lib/scene-illustration.ts
+  src/lib/scene-layout.ts
+  src/lib/scene-matrix-svg.ts
+  src/lib/scene-memory-svg.ts
+  src/lib/scene-schematic-svg.ts
+  src/lib/scene-state-trace-svg.ts
+  src/lib/scene-state-trace.ts
+  src/lib/scene-tree-svg.ts
+  src/lib/scene-tree.ts
+  src/lib/scene.ts
+  src/lib/state-version.ts
+  src/lib/storage-request.ts
+  src/lib/store.ts
+  src/lib/study-curve-svg.ts
+  src/lib/study.ts
+  src/lib/types.ts
+)
+WORKER_FILES=(
+  src/lib/assistant-model.ts
+  src/lib/assistant.ts
+  src/lib/diagram-text.ts
+  src/lib/interest-suggestions.ts
+  src/lib/learning-ai.ts
+  src/lib/preferences.ts
+  src/lib/scene-allocation-svg.ts
+  src/lib/scene-buckets-svg.ts
+  src/lib/scene-glyph-svg.ts
+  src/lib/scene-glyphs.ts
+  src/lib/scene-illustration-svg.ts
+  src/lib/scene-illustration.ts
+  src/lib/scene-layout.ts
+  src/lib/scene-matrix-svg.ts
+  src/lib/scene-memory-svg.ts
+  src/lib/scene-schematic-svg.ts
+  src/lib/scene-state-trace-svg.ts
+  src/lib/scene-state-trace.ts
+  src/lib/scene-tree-svg.ts
+  src/lib/scene-tree.ts
+  src/lib/scene.ts
+  src/lib/study-curve-svg.ts
+  src/lib/study.ts
+  src/lib/types.ts
+  worker/assistant-codex.ts
+  worker/assistant-runtime.ts
+  worker/assistant-wake.ts
+  worker/assistant.ts
+)
