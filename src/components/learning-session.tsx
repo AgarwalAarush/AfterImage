@@ -253,7 +253,7 @@ export function PracticePanel({ setup, papers, data, save, refresh, saveSession,
             <span className={styles.hint}>{last ? `Last finished ${whenLabel(last).toLowerCase()}` : "Not done yet"}</span>
             {due !== null && <Pill kind={due <= 0 ? "mid" : "neutral"}>{due <= 0 ? "Due now" : `Due in ${due} day${due === 1 ? "" : "s"}`}</Pill>}
           </div>
-          <button className={`button${due !== null && due <= 0 ? " primary" : ""}`} disabled={!papers.length} onClick={() => openSetup({mode:key})}>Set up session</button>
+          <button className={`button${due !== null && due <= 0 ? " primary" : ""}`} aria-label={`Set up session for ${MODES[key].label.toLowerCase()}`} disabled={!papers.length} onClick={() => openSetup({mode:key})}>Set up session</button>
         </article>;
       })}
     </div>
